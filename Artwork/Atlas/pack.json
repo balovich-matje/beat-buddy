@@ -1,0 +1,220 @@
+{
+  "version": 1,
+  "poses": [
+    {
+      "id": "stand"
+    },
+    {
+      "id": "step",
+      "fallback": "stand"
+    },
+    {
+      "id": "run",
+      "fallback": "stand"
+    },
+    {
+      "id": "back",
+      "fallback": "stand"
+    },
+    {
+      "id": "tuck",
+      "fallback": "stand"
+    },
+    {
+      "id": "land",
+      "fallback": "stand"
+    },
+    {
+      "id": "rest",
+      "fallback": "stand"
+    },
+    {
+      "id": "nod",
+      "fallback": "stand"
+    },
+    {
+      "id": "heel",
+      "fallback": "stand"
+    },
+    {
+      "id": "cross",
+      "fallback": "stand"
+    },
+    {
+      "id": "glide",
+      "fallback": "stand"
+    },
+    {
+      "id": "knee",
+      "fallback": "stand"
+    },
+    {
+      "id": "plant",
+      "fallback": "stand"
+    },
+    {
+      "id": "stride",
+      "fallback": "stand"
+    },
+    {
+      "id": "dash",
+      "fallback": "stand"
+    },
+    {
+      "id": "preload",
+      "fallback": "stand"
+    },
+    {
+      "id": "lift",
+      "fallback": "stand"
+    },
+    {
+      "id": "descend",
+      "fallback": "stand"
+    },
+    {
+      "id": "lean",
+      "fallback": "stand"
+    },
+    {
+      "id": "point",
+      "fallback": "stand"
+    },
+    {
+      "id": "hands",
+      "fallback": "stand"
+    },
+    {
+      "id": "fold",
+      "fallback": "stand"
+    },
+    {
+      "id": "pivot",
+      "fallback": "stand"
+    },
+    {
+      "id": "profile",
+      "fallback": "stand"
+    },
+    {
+      "id": "twirl",
+      "fallback": "stand"
+    },
+    {
+      "id": "star",
+      "fallback": "stand"
+    },
+    {
+      "id": "crouch",
+      "fallback": "stand"
+    },
+    {
+      "id": "cheer",
+      "fallback": "stand"
+    }
+  ],
+  "skins": [
+    {
+      "id": "normal",
+      "name": "Bunny",
+      "frames": {
+        "stand": "N0.png",
+        "step": "N1.png",
+        "run": "N2.png",
+        "back": "N3.png",
+        "tuck": "N4.png",
+        "land": "N5.png",
+        "rest": "N6.png",
+        "nod": "N7.png",
+        "heel": "N8.png",
+        "cross": "N9.png",
+        "glide": "N10.png",
+        "knee": "N11.png",
+        "plant": "N12.png",
+        "stride": "N13.png",
+        "dash": "N14.png",
+        "preload": "N15.png",
+        "lift": "N16.png",
+        "descend": "N17.png",
+        "lean": "N18.png",
+        "point": "N19.png",
+        "hands": "N20.png",
+        "fold": "N21.png",
+        "pivot": "N22.png",
+        "profile": "N23.png",
+        "twirl": "N24.png",
+        "star": "N25.png",
+        "crouch": "N26.png",
+        "cheer": "N27.png"
+      }
+    },
+    {
+      "id": "ultimate",
+      "name": "Ultimate Bunny",
+      "frames": {
+        "stand": "U0.png",
+        "step": "U1.png",
+        "run": "U2.png",
+        "back": "U3.png",
+        "tuck": "U4.png",
+        "land": "U5.png",
+        "rest": "U6.png",
+        "nod": "U7.png",
+        "heel": "U8.png",
+        "cross": "U9.png",
+        "glide": "U10.png",
+        "knee": "U11.png",
+        "plant": "U12.png",
+        "stride": "U13.png",
+        "dash": "U14.png",
+        "preload": "U15.png",
+        "lift": "U16.png",
+        "descend": "U17.png",
+        "lean": "U18.png",
+        "point": "U19.png",
+        "hands": "U20.png",
+        "fold": "U21.png",
+        "pivot": "U22.png",
+        "profile": "U23.png",
+        "twirl": "U24.png",
+        "star": "U25.png",
+        "crouch": "U26.png",
+        "cheer": "U27.png"
+      }
+    },
+    {
+      "id": "yorha",
+      "name": "2B",
+      "frames": {
+        "stand": "Yo0.png",
+        "step": "Yo1.png",
+        "run": "Yo2.png",
+        "back": "Yo3.png",
+        "tuck": "Yo4.png",
+        "land": "Yo5.png",
+        "rest": "Yo6.png",
+        "nod": "Yo7.png",
+        "heel": "Yo8.png",
+        "cross": "Yo9.png",
+        "glide": "Yo10.png",
+        "knee": "Yo11.png",
+        "plant": "Yo12.png",
+        "stride": "Yo13.png",
+        "dash": "Yo14.png",
+        "preload": "Yo15.png",
+        "lift": "Yo16.png",
+        "descend": "Yo17.png",
+        "lean": "Yo18.png",
+        "point": "Yo19.png",
+        "hands": "Yo20.png",
+        "fold": "Yo21.png",
+        "pivot": "Yo22.png",
+        "profile": "Yo23.png",
+        "twirl": "Yo24.png",
+        "star": "Yo25.png",
+        "crouch": "Yo26.png",
+        "cheer": "Yo27.png"
+      }
+    }
+  ]
+}

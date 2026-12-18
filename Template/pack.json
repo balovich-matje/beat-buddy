@@ -1,0 +1,125 @@
+{
+  "version": 1,
+  "poses": [
+    {
+      "id": "stand"
+    },
+    {
+      "id": "step",
+      "fallback": "stand"
+    },
+    {
+      "id": "run",
+      "fallback": "stand"
+    },
+    {
+      "id": "back",
+      "fallback": "stand"
+    },
+    {
+      "id": "tuck",
+      "fallback": "stand"
+    },
+    {
+      "id": "land",
+      "fallback": "stand"
+    },
+    {
+      "id": "rest",
+      "fallback": "stand"
+    },
+    {
+      "id": "nod",
+      "fallback": "stand"
+    },
+    {
+      "id": "heel",
+      "fallback": "stand"
+    },
+    {
+      "id": "cross",
+      "fallback": "stand"
+    },
+    {
+      "id": "glide",
+      "fallback": "stand"
+    },
+    {
+      "id": "knee",
+      "fallback": "stand"
+    },
+    {
+      "id": "plant",
+      "fallback": "stand"
+    },
+    {
+      "id": "stride",
+      "fallback": "stand"
+    },
+    {
+      "id": "dash",
+      "fallback": "stand"
+    },
+    {
+      "id": "preload",
+      "fallback": "stand"
+    },
+    {
+      "id": "lift",
+      "fallback": "stand"
+    },
+    {
+      "id": "descend",
+      "fallback": "stand"
+    },
+    {
+      "id": "lean",
+      "fallback": "stand"
+    },
+    {
+      "id": "point",
+      "fallback": "stand"
+    },
+    {
+      "id": "hands",
+      "fallback": "stand"
+    },
+    {
+      "id": "fold",
+      "fallback": "stand"
+    },
+    {
+      "id": "pivot",
+      "fallback": "stand"
+    },
+    {
+      "id": "profile",
+      "fallback": "stand"
+    },
+    {
+      "id": "twirl",
+      "fallback": "stand"
+    },
+    {
+      "id": "star",
+      "fallback": "stand"
+    },
+    {
+      "id": "crouch",
+      "fallback": "stand"
+    },
+    {
+      "id": "cheer",
+      "fallback": "stand"
+    }
+  ],
+  "skins": [
+    {
+      "id": "sample",
+      "name": "Sample",
+      "frames": {
+        "stand": "stand.png"
+      }
+    }
+  ]
+}

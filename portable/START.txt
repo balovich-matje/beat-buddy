@@ -1,0 +1,4 @@
+BeatBuddy | Private x64 preview, unsigned
+Extract the entire archive first. Start BeatBuddy.exe (Windows) or BeatBuddy (Linux desktop, preferably X11). Keep all the libraries alongside it. No Git needed. If your OS blocks startup, please report the exact message rather than disabling security features.
+Open a local MP3 or WAV, or drop it onto the dancer. Hover to see controls. Drag the dancer to move it. Use Quit to exit.
+Click Listen to PC audio to follow other applications playing on your default sound output. Stop listening and restart if you switch outputs. No microphone or recording. Windows uses the display capture API for loopback, immediately stops video and only analyzes sound. Linux requires /usr/bin/parec and PulseAudio or PipeWire-Pulse (Ubuntu/Debian: pulseaudio-utils). No automatic updates or multiple dancers yet. Please send feedback on your OS, track, timing and any visual issues. Please don't repost.
