@@ -1,0 +1,14 @@
+/test-tracks/
+/performance-recordings/
+*.mp3
+*.app/
+.DS_Store
+.private/
+.env*
+*.local.*
+*.mp4
+Artwork/
+.build/
+.hermes-tests/
+out/
+__pycache__/
