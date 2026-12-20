@@ -1131,7 +1131,8 @@ int main(int argc, char **argv) {
       QSet<int> keys;
       Beat sample;
       sample.motion = Motion::Dance;
-      for (int bpm : {95, 135}) {
+      for (auto [bpm, flick] : {std::pair{95., false}, {119.9, false},
+                                {120., true}, {124.81, true}, {137., true}}) {
         sample.bpm = bpm;
         for (int i = 0; i < 128; i++) {
           sample.songBeat = i / 8.;
@@ -1141,7 +1142,7 @@ int main(int argc, char **argv) {
               return 29;
             if (mode == 4 && i % 8 == 0 &&
                 (step.reverse ||
-                 step.frame != 95 + 4 * ((i / 8) % 2) + (bpm >= 125)))
+                 step.frame != 95 + 4 * ((i / 8) % 2) + flick))
               return 30;
             keys.insert(step.frame);
           }

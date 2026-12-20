@@ -50,7 +50,7 @@ inline Step armDance(const Beat &music, int dance) {
     int key = 0;
     if (phase >= .78)
       key = 3;
-    else if (!quiet && phase < .28 && music.bpm >= 125)
+    else if (!quiet && phase < .28 && music.bpm >= 120)
       key = 1;
     else if (!quiet && phase >= .42 && (music.drop || beat % 4 >= 2))
       key = 2;
