@@ -70,10 +70,9 @@ inline Step armDance(const Beat &music, int dance) {
     int key =
         quiet ? guard[beat % 8] : industrial[(beat / 4) % 8][int(b * 2) % 8];
     bool reverse = (beat / 4) % 2;
-    // Stay grounded through the blows and transfer weight into the next step.
-    double travel = (quiet ? .008 : .025) * std::sin(b * 1.57079633);
-    double lift = quiet ? .004 : music.drop ? .028 : .014;
-    return {111 + key, reverse, travel, lift * bounce * bounce};
+    // The boots share a pivot across all sixteen drawings. Let the
+    // shoulders and torso carry the accents without sliding the feet.
+    return {111 + key, reverse, 0., 0.};
   }
   // Keep the angular lock (6) as a single accent per sixteen beats.
   static constexpr int electro[][8] = {{0, 1, 2, 4, 5, 3, 6, 7},

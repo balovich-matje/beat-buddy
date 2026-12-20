@@ -1137,7 +1137,8 @@ int main(int argc, char **argv) {
         test.songBeat = i * .5;
         locks += armDance(test, 5).frame == 109;
         auto step = armDance(test, 6);
-        if (step.frame < 111 || step.frame >= 127)
+        if (step.frame < 111 || step.frame >= 127 || step.slide != 0 ||
+            step.lift != 0)
           return 39;
         industrial.insert(step.frame);
       }
