@@ -11,6 +11,10 @@ Get the [latest release](https://github.com/balovich-matje/beat-buddy/releases/l
 
 Choose a .bbpack on first launch. Use **+ Pack** to install additional characters or export a selected character. Open **Characters · Visualizers · Dances** and choose **Dances** to preview and select a style. Some packs include extra dances. Use the system tray or menu bar icon to reopen Options when the dancer is locked.
 
+## Create a character
+
+Open this repository in a coding agent and ask it to **create a character following AGENTS.md and Characters/README.md**. The [creator guide](Characters/README.md) covers all seven dances, local reference extraction and exporting a 143-frame `.bbpack` for BeatBuddy 0.9.0 or later. A reference pack is optional.
+
 ## Development
 
 The native Qt 6 application supports Windows, Linux and macOS. See [build instructions](native/README.md), [pack format](PACKS.md) and [character tools](Characters/README.md). Code is MIT licensed. Character packs have separate rights.

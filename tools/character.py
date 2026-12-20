@@ -1,43 +1,233 @@
-"""Create BeatBuddy prompts, split transparent sheets and preview a pack."""
-import argparse,json,re
+"""Author a complete character or inspect a local BBP1 motion reference."""
+import argparse
+import hashlib
+import io
+import json
+import re
+import struct
+import tempfile
+import unicodedata
 from pathlib import Path
-root=Path(__file__).resolve().parents[1]
-a=argparse.ArgumentParser();a.add_argument('action',choices=['prepare','build','check']);a.add_argument('slug');a.add_argument('name');args=a.parse_args()
-if not re.fullmatch('[a-z][a-z0-9-]{0,39}',args.slug):a.error('use a short lowercase slug')
-work=root/'.build/art'/args.slug;work.mkdir(parents=True,exist_ok=True)
-out=root/'Characters'/args.slug
-poses=json.loads((root/'Template/pack.json').read_text())['poses']
-ids=[p['id'] for p in poses];assert len(ids)==28
-names=[f'pose{i}.png' for i in range(28)]+['poseDab.png','poseEase.png','poseCenter.png']
-shots=['neutral standing','step','running','back view','tuck jump','landing','relaxed','nod','heel out','cross step','glide','knee up','plant foot','long stride','dash','crouch for jump','takeoff','descending','lean','point up','hands up','fold arms','pivot','profile','twirl','star leap','low crouch','cheer','dab pointing screen right','bend both elbows leaning right','symmetric front stance fists at chest','relaxed alternate']
-if args.action=='prepare':
- for i in range(2):
-  text=f'Generate one square transparent PNG of {args.name}. Detailed arcade pixel art. Exactly 16 separate full-body drawings, 4 columns by 4 rows, equal square cells, 10% clear padding per cell. Consistent clothing, proportions, palette and head size; face left unless specified. No cropping, duplicated limbs, scenery, shadows, grid, labels or effects. Keep feet aligned. '+('Use the attached first sheet as the design reference. ' if i else '')+'Rows in reading order:\n'+'\n'.join(', '.join(shots[j:j+4]) for j in range(i*16,i*16+16,4))
-  (work/f'{i+1}.txt').write_text(text,encoding='utf8');print(text,'\nSave original as',work/f'{i+1}.png')
- raise SystemExit
-from PIL import Image,ImageDraw
-from sheet_check import validate
-if args.action=='build':
- if out.exists():raise SystemExit('Pack exists. Review and back up before replacing.')
- cells=[]
- for n in (1,2):
-  img=Image.open(work/f'{n}.png').convert('RGBA');w,h=img.size
-  validate(img,4,n,16 if n==1 else 15)
-  for i in range(16 if n==1 else 15):
-   x,y=i%4,i//4;cell=img.crop((x*w//4,y*h//4,(x+1)*w//4,(y+1)*h//4));mask=cell.getchannel('A').point(lambda v:v if v>45 else 0);cell.putalpha(mask);box=mask.getbbox()
-   if not box or min(box[0],box[1],cell.width-box[2],cell.height-box[3])<2:raise ValueError(f'Sheet {n} row {y+1} column {x+1}: empty, opaque or clipped. Repair gutters first.')
-   cells.append(cell.crop(box))
- scale=min(410/cells[0].height,460/max(c.height for c in cells),486/max(c.width for c in cells));out.mkdir(parents=True)
- for name,cell in zip(names,cells):
-  cell=cell.resize(tuple(round(d*scale) for d in cell.size),Image.Resampling.LANCZOS);canvas=Image.new('RGBA',(512,512));canvas.alpha_composite(cell,((512-cell.width)//2,470-cell.height));canvas.save(out/name)
- (out/'pack.json').write_text(json.dumps(dict(version=1,poses=poses,skins=[dict(id=args.slug,name=args.name,frames=dict(zip(ids,names)))]),indent=2),encoding='utf8')
-pack=json.loads((out/'pack.json').read_text(encoding='utf8'));skin=pack['skins'][0]
-if pack['version']!=1 or pack['poses']!=poses or skin['frames']!=dict(zip(ids,names)) or skin['id']!=args.slug or skin['name']!=args.name:raise ValueError('Invalid pack')
-for bg in ['white','black']:
- preview=Image.new('RGB',(960,480),bg)
- for i,name in enumerate(names):
-  im=Image.open(out/name);box=im.getbbox()
-  if im.mode!='RGBA' or im.size!=(512,512) or not box or min(*box[:2],512-box[2],512-box[3])<2:raise ValueError(name)
-  im.thumbnail((120,120));preview.paste(im,(i%8*120,i//8*120),im)
- preview.save(work/f'{bg}.png')
-print('PASS 31 frames',out,'Previews:',work)
+
+from choreography import SHEETS, plan
+
+ROOT = Path(__file__).resolve().parents[1]
+POSES = json.loads((ROOT / "Template/pack.json").read_text(encoding="utf8"))["poses"]
+BASE = [f"pose{i}.png" for i in range(28)] + ["poseDab.png", "poseEase.png", "poseCenter.png"]
+STEPS = [f"step{i}.png" for i in range(112)]
+FILES = BASE + STEPS
+COUNTS = (31, 63, 79, 95, 111, 127, 143)
+LIMIT = 160 * 1024 * 1024
+
+
+def validate_name(name):
+    if (not name.strip() or len(name.encode()) > 256 or
+            any(unicodedata.category(c).startswith("C") for c in name)):
+        raise ValueError("Use a nonblank display name up to 256 UTF-8 bytes without control characters.")
+
+
+def prepare(work, name, design):
+    index = []
+    for n, title, cells in plan():
+        _, first, second = SHEETS[n - 1]
+        prompt = (
+            f"Draw {name}. {design}\n{title}. One transparent PNG, 2048 by 1024, "
+            "exactly four equal columns and two equal rows. Eight separate full-body "
+            "arcade pixel art sprites, consistent scale, head size, face, costume, "
+            "outlines, colors and lighting. Leave clear gutters and margin around hair, "
+            "hands and boots. Match foot baselines. No matte, shadows, labels or grid. "
+            "Use the first approved sheet as identity reference when available. "
+            "Any separate motion reference guides poses only. Face screen left for travel. "
+            "Keep knees relaxed except explicit accents. Preserve momentum across poses.\n"
+            f"Top row left to right: {first}\nBottom row left to right: {second}\n")
+        (work / f"{n}.txt").write_text(prompt, encoding="utf8")
+        for slot, pose in enumerate(cells, 1):
+            index.append(dict(file=FILES[len(index)], sheet=n, cell=slot, pose=pose))
+        print(title, work / f"{n}.txt", "->", work / f"{n}.png")
+    (work / "frames.json").write_text(json.dumps(index, indent=2), encoding="utf8")
+
+
+def manifest(slug, name, count, scale=1):
+    skin = dict(id=slug, name=name, scale=scale,
+                frames=dict(zip([p["id"] for p in POSES], BASE)))
+    if count > 31:
+        skin["footwork"] = STEPS[:count - 31]
+    return dict(version=1, poses=POSES, skins=[skin])
+
+
+def sheets(work):
+    from PIL import Image
+    from sheet_check import validate
+    cells = []
+    for n, title, poses in plan():
+        path = work / f"{n}.png"
+        with Image.open(path, formats=["PNG"]) as sheet:
+            w, h = sheet.size
+            if w != 2*h or w % 4 or w < 1024 or w > 4096:
+                raise ValueError(f"{path}: expected 2:1 sheet with square cells, 1024–4096 px wide")
+            validate(sheet, 2, f"{path} {title}", len(poses))
+            size = w // 4
+            for i in range(len(poses)):
+                x, y = i % 4 * size, i // 4 * size
+                cell = sheet.crop((x, y, x+size, y+size)).convert("RGBA")
+                cell.putalpha(cell.getchannel("A").point(lambda a: a if a > 45 else 0))
+                cells.append((cell.crop(cell.getbbox()), size))
+    # Use a single scale in cell coordinates so crouches stay short.
+    scale = min(410 * cells[0][1] / cells[0][0].height,
+                min(min(460 / c.height, 486 / c.width) * s for c, s in cells))
+    for cell, size in cells:
+        cell = cell.resize(tuple(round(d * scale / size) for d in cell.size),
+                           Image.Resampling.LANCZOS)
+        canvas = Image.new("RGBA", (512, 512))
+        canvas.alpha_composite(cell, ((512-cell.width)//2, 470-cell.height))
+        yield canvas
+
+
+def inspect_pack(path):
+    from PIL import Image
+    if path.stat().st_size > LIMIT:
+        raise ValueError("Pack too large")
+    with path.open("rb") as f:
+        def read(size):
+            data = f.read(size)
+            if len(data) != size:
+                raise ValueError("Incomplete pack")
+            return data
+
+        def block(limit):
+            size, = struct.unpack(">I", read(4))
+            if not 0 < size <= limit:
+                raise ValueError("Invalid block length")
+            return read(size)
+
+        magic, count, scale = struct.unpack(">4sId", read(16))
+        if magic != b"BBP1" or count not in COUNTS or not .5 <= scale <= 1.5:
+            raise ValueError("Invalid BBP1 header")
+        name = block(256).decode()
+        validate_name(name)
+        frames = []
+        for _ in range(count):
+            data = block(2 * 1024 * 1024)
+            with Image.open(io.BytesIO(data), formats=["PNG"]) as im:
+                if max(im.size) > 512 or im.is_animated:
+                    raise ValueError("Expected a single PNG up to 512 px")
+                im.load()
+            frames.append(data)
+        if f.read(1):
+            raise ValueError("Unexpected trailing data")
+    return name, scale, frames
+
+
+def check(folder, work, slug, name, count, scale=1):
+    from PIL import Image
+    pack = json.loads((folder / "pack.json").read_text(encoding="utf8"))
+    for skin in pack.get("skins", []):
+        skin.setdefault("scale", 1)
+    if pack != manifest(slug, name, count, scale):
+        raise ValueError("Manifest mismatch. Check name, slug and ordered footwork paths.")
+    previews = {bg: Image.new("RGB", (960, 120*((count+7)//8)), bg)
+                for bg in ("black", "white")}
+    seen = {}
+    for i, file in enumerate(FILES[:count]):
+        path = folder / file
+        if path.is_symlink() or path.stat().st_size > 2 * 1024 * 1024:
+            raise ValueError(file)
+        with Image.open(path, formats=["PNG"]) as im:
+            box = im.getbbox()
+            if (im.mode != "RGBA" or im.size != (512, 512) or im.is_animated or
+                    not box or min(*box[:2], 512-box[2], 512-box[3]) < 2):
+                raise ValueError(f"{file}: expected unclipped 512x512 RGBA art")
+            if i >= len(BASE):
+                key = hashlib.sha256(im.tobytes()).digest()
+                if key in seen:
+                    raise ValueError(f"{file} duplicates {seen[key]}. Draw a distinct pose.")
+                seen[key] = file
+            im.thumbnail((120, 120))
+            for preview in previews.values():
+                preview.paste(im, (i%8*120, i//8*120), im)
+    for bg, preview in previews.items():
+        preview.save(work / f"{bg}.png")
+    print("PASS", count, "frames. Previews:", work)
+
+
+def extract(path, work):
+    from PIL import Image
+    name, scale, frames = inspect_pack(path)
+    dest = work / "reference"
+    dest.mkdir()
+    offset = 0
+    for n, _, poses in plan():
+        if offset == len(frames):
+            break
+        sheet = Image.new("RGBA", (2048, 1024))
+        for i in range(len(poses)):
+            data = frames[offset]
+            (dest / FILES[offset]).write_bytes(data)
+            with Image.open(io.BytesIO(data)) as im:
+                sheet.paste(im.convert("RGBA"), (512*(i%4), 512*(i//4)))
+            offset += 1
+        sheet.save(dest / f"{n}.png")
+    print(name, scale, len(frames), "reference frames in", dest)
+
+
+def export(folder, work, name):
+    path = work / (folder.name + ".bbpack")
+    with tempfile.TemporaryDirectory(dir=work) as tmp:
+        staged = Path(tmp) / path.name
+        with staged.open("wb") as f:
+            f.write(struct.pack(">4sId", b"BBP1", len(FILES), 1.0))
+            for file in [None] + FILES:
+                data = name.encode() if file is None else (folder / file).read_bytes()
+                f.write(struct.pack(">I", len(data)))
+                f.write(data)
+        inspect_pack(staged)
+        staged.replace(path)
+    print("Exported", path)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("action", choices=["prepare", "extract", "build", "check", "export"])
+    parser.add_argument("slug")
+    parser.add_argument("value", help="display name, or local .bbpack path for extract")
+    parser.add_argument("--design", default="", help="character description for every prompt")
+    parser.add_argument("--legacy", action="store_true", help="check an old 31-frame toolkit pack")
+    args = parser.parse_args()
+    if args.legacy and args.action != "check":
+        parser.error("--legacy is only available for check")
+    slug, name = args.slug, args.value
+    if not re.fullmatch("[a-z][a-z0-9-]{0,39}", slug):
+        parser.error("Use a short lowercase slug starting with a letter")
+    work = ROOT / ".build/art" / slug
+    work.mkdir(parents=True, exist_ok=True)
+    folder = ROOT / "Characters" / slug
+    if args.action == "extract":
+        return extract(Path(name), work)
+    validate_name(name)
+    if args.action == "prepare":
+        return prepare(work, name, args.design)
+    if args.action == "build":
+        if folder.exists():
+            parser.error("Pack exists. Use a fresh slug or back it up before rebuilding.")
+        with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
+            stage = Path(tmp) / "pack"
+            stage.mkdir()
+            for file, im in zip(FILES, sheets(work)):
+                im.save(stage / file)
+            (stage / "pack.json").write_text(json.dumps(manifest(slug, name, 143), indent=2),
+                                             encoding="utf8")
+            check(stage, work, slug, name, 143)
+            stage.rename(folder)
+        return
+    if args.action == "check" and args.legacy:
+        return check(folder, work, slug, name, 31)
+    check(folder, work, slug, name, 143)
+    if args.action == "export":
+        export(folder, work, name)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ValueError, OSError) as error:
+        raise SystemExit(str(error))

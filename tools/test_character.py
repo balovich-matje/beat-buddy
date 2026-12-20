@@ -1,0 +1,63 @@
+"""Exercise the public creator pipeline without any character artwork."""
+import contextlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+
+import character as kit
+
+
+class CharacterTest(unittest.TestCase):
+    def test_round_trip(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(kit, "ROOT", Path(tmp)):
+            (kit.ROOT / "Characters").mkdir()
+            work = kit.ROOT / ".build/art/test"
+            folder = kit.ROOT / "Characters/test"
+
+            def run(action, value="Test"):
+                args = ["character.py", action, "test", str(value)]
+                with patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()):
+                    kit.main()
+
+            run("prepare")
+            index = json.loads((work / "frames.json").read_text())
+            self.assertEqual(len(index), 143)
+            self.assertEqual([entry["file"] for entry in index], kit.FILES)
+            self.assertEqual([index[i]["sheet"] for i in (31, 63, 79, 95, 103, 111, 127)],
+                             [5, 9, 11, 13, 14, 15, 17])
+            # Unique solid test swatches make out-of-order cells observable.
+            for n in range(1, 19):
+                sheet = Image.new("RGBA", (1024, 512))
+                for i, entry in enumerate(index):
+                    if entry["sheet"] == n:
+                        slot = entry["cell"] - 1
+                        x, y = (slot % 4)*256, (slot // 4)*256
+                        sheet.paste((i, 0, 0, 255), (x+70, y+25, x+186, y+231))
+                if n == 18:
+                    with self.assertRaises(FileNotFoundError):
+                        run("build")
+                    self.assertFalse(folder.exists())
+                sheet.save(work / f"{n}.png")
+            run("build")
+            run("export")
+            archive = work / "test.bbpack"
+            run("extract", archive)
+            for i, file in enumerate(kit.FILES):
+                with Image.open(work / "reference" / file) as im:
+                    self.assertEqual(im.getpixel((256, 256))[0], i)
+            (folder / "step111.png").write_bytes((folder / "step110.png").read_bytes())
+            with self.assertRaisesRegex(ValueError, "duplicates"):
+                run("export")
+            archive.write_bytes(archive.read_bytes()[:-1])
+            with self.assertRaisesRegex(ValueError, "Incomplete"):
+                kit.inspect_pack(archive)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,13 +1,50 @@
-# Character contributions
+# Create a character with all seven dances
 
-Open this repository in your coding agent and say **Add character X. Follow AGENTS.md.**
+Open the latest repository in a coding agent and ask it to **create Nova following AGENTS.md and Characters/README.md**. Include a design description or artwork you can use. An existing character pack is optional. The toolkit prepares prompts, processes art and exports a portable file. An image generator or artist supplies the drawings.
 
-Use a separate folder per character. Example (Windows: use `py -3` instead of `python3`):
+Use Python 3.9+ and Pillow 9.1+ in a project environment. On Windows replace `python3` with `py -3`. Run from the repository root. Choose a new lowercase slug and display name for each character.
 
-1. `python3 tools/character.py prepare nova "Nova"` prints two exact prompts and creates `.build/art/nova/`. Replace Nova with the requested name and add a consistent outfit description to both prompts.
-2. If a native image tool is available, use it. Otherwise open ChatGPT in a browser. Paste `1.txt` with the design reference. Download the original transparent PNG (not a screenshot) as `.build/art/nova/1.png`. In the same chat attach it as a style reference, paste `2.txt` and save as `.build/art/nova/2.png`. Then tell the agent **Sheets ready, continue**.
-3. Install Pillow in your project environment (`python3 -m pip install Pillow`). Run `python3 tools/character.py build nova "Nova"`. If a cell touches an edge, correct the sheet, not the character's proportions. Use equal resolution for both sheets. The last spare cell is ignored.
-4. Inspect `.build/art/nova/black.png` and `white.png` at full size. Repair any clipping, wrong limbs, drifting feet or inconsistent poses. Run `python3 tools/character.py check nova "Nova"`. Clean-build the native target with -DBEATBUDDY_BUNDLE_ART=ON and select the new character. Check shuffle, freestyle, jump, dab both ways, idle and music pauses.
-5. Document provenance and permission in `Characters/nova/SOURCE.md`. Keep the pack and provenance local. See ASSETS.md.
+## 1. Prepare
 
-For new dance sheets, start with a comfortable upright stance and relaxed knees. Reserve wide squats for moves that specifically call for them. In Industrial, alternate planted guards with heel lifts, weight shifts and torso twists. Use brief lunges for accents and return to a narrow stance on recovery.
+```sh
+python3 -m pip install "Pillow>=9.1"
+python3 tools/character.py prepare nova "Nova" --design "Copper bob, teal flight suit, white high-tops"
+```
+
+Find 18 numbered prompts and an ordered `frames.json` in `.build/art/nova/`. Rerunning prepare refreshes prompts and preserves existing PNGs. For an optional local motion guide run
+
+```sh
+python3 tools/character.py extract nova "/path/to/reference.bbpack"
+```
+
+This writes individual PNGs and matching numbered sheets to a separate `reference/` subfolder. Older packs only supply their available groups. Keep reference art private and use it for motion and scale. Draw each new pose for the new character. Extraction refuses to overwrite a previous reference.
+
+## 2. Draw the sheets
+
+Approve the first sheet for appearance. Reuse it as the identity reference on every subsequent sheet, adding the corresponding motion guide if appropriate. Keep face, palette, outline, head size, lighting and costume consistent. Use comfortable upright legs with relaxed knees. Reserve wide squats for deliberate accents. In Industrial alternate planted guards with heel lifts, twists, brief lunges and recovery.
+
+If the agent lacks image generation, use each numbered prompt in an image chat and download the original transparent PNG. Save `1.png` through `18.png` next to the prompts. Resume from missing numbers. Use 2048×1024 transparent sheets with four columns and two rows of equal square cells. Read left to right, top row first. Sheet 4 cell 8 is spare. Regenerate any opaque, clipped or inconsistent sheet. Never key out a background or stretch a pose.
+
+| Sheets | Drawings | Purpose |
+|---|---:|---|
+| 1–4 | 31 | Base movement, idle, gestures and fallback Dab |
+| 5–8 | 32 | Freestyle, Groove, running man, turns and kicks |
+| 9–10 | 16 | Jumpstyle crosses, taps, scissors and pivots |
+| 11–12 | 16 | Shuffle glides, salutes, curls and arm sweeps |
+| 13 | 8 | Independent left and right Dab hits, hair follow-through, dips and releases |
+| 14 | 8 | Tecktonik arm paths and angular accent |
+| 15–18 | 32 | Industrial planted phrases, weight transfers, headbangs and turns |
+
+## 3. Build, review and share
+
+```sh
+python3 tools/character.py build nova "Nova"
+python3 tools/character.py check nova "Nova"
+python3 tools/character.py export nova "Nova"
+```
+
+Build creates `Characters/nova/pack.json` and 143 transparent sprites. It refuses to overwrite an existing directory. Review `black.png` and `white.png` in the prompt directory for halos, clipping, duplicate limbs, inconsistent scale and unstable feet. Back up and move the output folder before rebuilding corrected sheets. Use `check --legacy` only for old 31-frame toolkit folders.
+
+Export validates all slots and writes `.build/art/nova/nova.bbpack`, replacing any previous export there. **Use BeatBuddy 0.9.0 or newer.** Test with `BeatBuddy --check --pack /absolute/path/to/nova.bbpack` using a character-free build, or import in the released app with **+ Pack**. For a [native preview](../native/README.md) clean-build with `-DBEATBUDDY_BUNDLE_ART=ON` and select the local character. Avoid installing the same name twice.
+
+Review Freestyle, Shuffle, Jumpstyle, Groove, Dab, Tecktonik and Industrial at quiet, build-up and drop sections. Check fast turns, landings and pauses. Record provenance and permissions in the local character folder. Keep artwork, prompts, reference files and exported packs out of Git. Share only packs you have rights to distribute.
