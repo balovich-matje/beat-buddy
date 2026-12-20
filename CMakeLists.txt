@@ -31,3 +31,6 @@ else()
 endif()
 enable_testing()
 add_test(NAME native-smoke COMMAND BeatBuddy --check)
+
+add_executable(BeatBuddyPulseTest native/pulse_test.cpp)
+add_test(NAME live-pulse COMMAND BeatBuddyPulseTest)

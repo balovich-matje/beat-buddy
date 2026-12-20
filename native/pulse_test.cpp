@@ -1,0 +1,50 @@
+#include "pulse.h"
+#include <cstdio>
+
+int main() {
+  Pulse pulse;
+  // Start at 150 BPM, lose the kick for seven seconds with a few
+  // isolated louder sounds, then change to a real 100 BPM pattern.
+  for (int i = 0; i < 1800; ++i) {
+    double attack = 0;
+    if (i < 600 && i % 20 == 0)
+      attack = 1;
+    if (i == 670 || i == 723 || i == 848)
+      attack = 2;
+    if (i >= 950 && i % 30 == 0)
+      attack = 1;
+    double before = pulse.beat();
+    pulse.advance(attack, attack);
+    double step = pulse.beat() - before;
+    if (step <= 0 || step > .065) {
+      std::fprintf(stderr, "Unexpected beat step %f at %d\n", step, i);
+      return 1;
+    }
+    if ((i >= 300 && i < 950 && std::abs(pulse.bpm() - 150) > 2) ||
+        (i >= 1500 && std::abs(pulse.bpm() - 100) > 2)) {
+      std::fprintf(stderr, "Unexpected tempo %f at %d\n", pulse.bpm(), i);
+      return 2;
+    }
+  }
+
+  // 96 ms audio batches, a 60-ish Hz display and the fastest supported
+  // tempo. Every direction change should follow a release pose.
+  LiveBeatDisplay display;
+  double previous = 0;
+  bool released = false;
+  for (int i = 0; i < 600; i++) {
+    double now = i * .016;
+    double beat = display.advance((i / 6) * .096 * 3, 180, now);
+    if (beat < previous || std::abs(beat - now * 3) > .3)
+      return 3;
+    if (int(beat) != int(previous)) {
+      if (!released)
+        return 4;
+      released = false;
+    }
+    if (beat - int(beat) >= .78)
+      released = true;
+    previous = beat;
+  }
+  return 0;
+}

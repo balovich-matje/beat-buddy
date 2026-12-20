@@ -1,4 +1,5 @@
 #pragma once
+#include "pulse.h"
 #include <QtMultimedia>
 #include <array>
 #include <cmath>
@@ -8,7 +9,7 @@ using Feed = std::function<void(const float *, int, int, int)>;
 #ifdef Q_OS_MACOS
 bool beginTap(Feed, const QString &bundle = {}, bool exclude = false);
 bool canFilterApps();
-QMap<QString,QString> runningApps();
+QMap<QString, QString> runningApps();
 void stopTap();
 void desktops(void *, bool);
 #elif defined(Q_OS_WIN)
@@ -121,8 +122,9 @@ class Meter {
   };
   std::array<Band, 21> bands{};
   int rate = 0, n = 0;
-  double ref = .001, avg = .001, last = -10, period = .48, clock = 0, base = 0,
-         impact = -10;
+  double ref = .001, clock = 0, impact = -10;
+  Pulse pulse;
+  double slow = 0, slow2 = 0, fast = 0, midPower = 0, prevMid = 0, prevLow = 0;
   std::mutex mutex;
   Beat state;
   // 20 ms bass RMS windows. Compare a full second against the preceding six.
@@ -140,10 +142,11 @@ public:
     cursor = 0;
     low = power = recent = prior = strong = 0;
     state = {};
-    clock = base = 0;
-    last = impact = -10;
-    avg = ref = .001;
-    period = .48;
+    clock = 0;
+    impact = -10;
+    ref = .001;
+    pulse = {};
+    slow = slow2 = fast = midPower = prevMid = prevLow = 0;
   }
   void feed(const float *data, int size, int channels, int hz) {
     if (!data || channels < 1 || hz < 8000)
@@ -160,10 +163,17 @@ public:
         b = {d * cos(w), d * sin(w), 0, 0, 1 - d};
       }
     }
+    // Isolate midrange attacks as a second cue when the kick disappears.
+    const double k = std::min(.6, 3600. / rate);
+    const double smoothing = std::min(.95, 24000. / rate);
     for (int j = 0; j < size; j += channels) {
       double v = data[j];
       low += (800. / rate) * (v - low);
       power += low * low;
+      slow += k * (v - slow);
+      slow2 += k * (v - slow - slow2);
+      fast += smoothing * (v - slow - slow2 - fast);
+      midPower += fast * fast;
       for (auto &b : bands) {
         auto x = b.x * b.c - b.y * b.s + v * b.k;
         b.y = b.y * b.c + b.x * b.s;
@@ -188,17 +198,25 @@ public:
         impact = clock;
       if (drive < qMax(.009, strong * .16))
         state.motion = Motion::Rest;
-      else if (drive > threshold || (state.motion == Motion::Dance && drive > threshold * .8))
+      else if (drive > threshold ||
+               (state.motion == Motion::Dance && drive > threshold * .8))
         state.motion = Motion::Dance;
       else if (state.motion != Motion::Rest || drive > qMax(.016, strong * .24))
         state.motion = Motion::Sway;
-      double bass = 0, peak = 0;
+      // Compress levels for tempo votes. Give the uncompressed low end
+      // more weight when deciding where the kick lands within a beat.
+      double mid = std::sqrt(std::sqrt(midPower / n)), sub = std::sqrt(rms);
+      midPower = 0;
+      double attack =
+          std::max(0., mid - prevMid) + .22 * std::max(0., sub - prevLow);
+      double accent = .4 * attack + std::max(0., rms - prevLow * prevLow);
+      prevMid = mid;
+      prevLow = sub;
+      double peak = 0;
       int i = 0;
       for (auto &b : bands) {
         double a = sqrt(b.energy / n);
         b.energy = 0;
-        if (i < 6)
-          bass += a;
         peak = qMax(peak, a);
         state.bars[i++] = a;
       }
@@ -207,23 +225,12 @@ public:
         a = qBound(0., 1 + log10(qMax(1e-9, a / qMax(ref, .00001))) / 1.65, 1.);
       if (peak > .0002)
         heard.start();
-      double dt = clock - last;
-      if (bass > qMax(.002, avg * 1.32) && dt > .265) {
-        if (dt < .79)
-          period = period * .75 + dt * .25;
-        base = last < 0 ? 0 : base + qMax(1., round(dt / period));
-        last = clock;
-      }
-      avg = .93 * avg + .07 * bass;
+      pulse.advance(attack, accent, double(n) / rate);
       state.level = qMin(1., peak / qMax(.001, ref));
-      state.beat = last < 0 ? clock / period : base + (clock - last) / period;
-      state.songBeat = state.beat;
-      state.bpm = 60 / period;
-      if (state.motion != Motion::Dance)
-        state.beat = clock / .5;
-      state.drop = clock - impact < period * 4 && state.motion == Motion::Dance;
-      if (state.drop)
-        state.beat = (clock - impact) / period;
+      state.beat = state.songBeat = pulse.beat();
+      state.bpm = pulse.bpm();
+      state.drop =
+          clock - impact < 240 / state.bpm && state.motion == Motion::Dance;
       n = 0;
     }
   }

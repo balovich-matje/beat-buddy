@@ -291,6 +291,7 @@ struct Studio : QWidget {
   QAudioOutput output;
   QAudioBufferOutput buffers;
   Meter meter;
+  LiveBeatDisplay displayBeat;
   QSystemTrayIcon tray;
   QMenu menu;
   QList<Overlay *> dancers;
@@ -918,6 +919,11 @@ struct Studio : QWidget {
       if (frame.interval() != interval)
         frame.setInterval(interval);
       const double now = seconds();
+      if (live && rhythm.active) {
+        rhythm.beat = rhythm.songBeat =
+            displayBeat.advance(rhythm.songBeat, rhythm.bpm, now);
+      } else
+        displayBeat = {};
       const bool liveShuffle = live && rhythm.active && setting("dance") == 1;
       for (auto *d : dancers) {
         if (liveShuffle && cast[d->skin].shuffleSteps)
