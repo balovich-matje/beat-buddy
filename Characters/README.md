@@ -10,4 +10,4 @@ Use a separate folder per character. Example (Windows: use `py -3` instead of `p
 4. Inspect `.build/art/nova/black.png` and `white.png` at full size. Repair any clipping, wrong limbs, drifting feet or inconsistent poses. Run `python3 tools/character.py check nova "Nova"`. Clean-build the native target with -DBEATBUDDY_BUNDLE_ART=ON and select the new character. Check shuffle, freestyle, jump, dab both ways, idle and music pauses.
 5. Document provenance and permission in `Characters/nova/SOURCE.md`. Keep the pack and provenance local. See ASSETS.md.
 
-For new dance sheets, start with a comfortable upright stance and relaxed knees. Reserve wide squats for moves that specifically call for them. In Industrial, keep both boots close together on a shared pivot and carry the accents through the arms, shoulders and torso.
+For new dance sheets, start with a comfortable upright stance and relaxed knees. Reserve wide squats for moves that specifically call for them. In Industrial, alternate planted guards with heel lifts, weight shifts and torso twists. Use brief lunges for accents and return to a narrow stance on recovery.

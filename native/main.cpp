@@ -221,7 +221,7 @@ struct Overlay : QWidget {
         Beat music = rhythm;
         if (dance == 1 && liveShuffleBeat)
           music = *liveShuffleBeat;
-        auto step = arms ? armDance(music, dance)
+        auto step = arms ? armDance(music, dance, cast[skin].industrialFootwork())
                          : footwork(music, dance, cast[skin].extendedSteps,
                                     cast[skin].shuffleSteps);
         k = step.frame;
@@ -950,7 +950,7 @@ struct Studio : QWidget {
             bool flip = false;
             int key;
             if ((i >= 4 && skin.armSteps) || (i < 4 && skin.hasFootwork)) {
-              Step step = i >= 4 ? armDance(preview, i)
+              Step step = i >= 4 ? armDance(preview, i, skin.industrialFootwork())
                                  : footwork(preview, i, skin.extendedSteps,
                                             skin.shuffleSteps);
               key = step.frame;
@@ -1132,7 +1132,7 @@ int main(int argc, char **argv) {
       Beat test;
       test.motion = Motion::Dance;
       int locks = 0;
-      QSet<int> industrial;
+      QSet<int> industrial, weighted;
       for (int i = 0; i < 64; ++i) {
         test.songBeat = i * .5;
         locks += armDance(test, 5).frame == 109;
@@ -1141,8 +1141,12 @@ int main(int argc, char **argv) {
             step.lift != 0)
           return 39;
         industrial.insert(step.frame);
+        auto pivot = armDance(test, 6, true);
+        if (pivot.frame < 111 || pivot.frame >= 143 || pivot.slide || pivot.lift)
+          return 39;
+        weighted.insert(pivot.frame);
       }
-      if (locks != 2 || industrial.size() != 16)
+      if (locks != 2 || industrial.size() != 16 || weighted.size() != 32)
         return 40;
     }
     for (const auto &skin : cast) {
@@ -1157,10 +1161,10 @@ int main(int argc, char **argv) {
                                 {124.81, true},
                                 {137., true}}) {
         sample.bpm = bpm;
-        for (int i = 0; i < 128; i++) {
+        for (int i = 0; i < 256; i++) {
           sample.songBeat = i / 8.;
           for (int mode = 4; mode <= (skin.industrialSteps ? 6 : 5); ++mode) {
-            auto step = armDance(sample, mode);
+            auto step = armDance(sample, mode, skin.industrialFootwork());
             if (step.frame < 95 || step.frame >= skin.frames.size())
               return 29;
             if (mode == 4 && i % 8 == 0 &&
@@ -1170,7 +1174,7 @@ int main(int argc, char **argv) {
           }
         }
       }
-      if (keys.size() != (skin.industrialSteps ? 32 : 16))
+      if (keys.size() != (skin.industrialFootwork() ? 48 : skin.industrialSteps ? 32 : 16))
         return 31;
     }
     auto sampleSkin = cast.last();

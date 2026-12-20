@@ -38,7 +38,8 @@ struct Step {
 };
 
 // Optional upper-body routines share the continuous song clock.
-inline Step armDance(const Beat &music, int dance) {
+inline Step armDance(const Beat &music, int dance,
+                     bool industrialFootwork = false) {
   const double b = music.songBeat;
   const int beat = int(b);
   const double phase = b - beat;
@@ -59,6 +60,22 @@ inline Step armDance(const Beat &music, int dance) {
             (quiet ? .005 : .016) * bounce};
   }
   if (dance == 6) {
+    if (industrialFootwork) {
+      // Each four-beat phrase starts on a stable footing. Pivot within
+      // the drawings so the supporting boot stays on the floor.
+      static constexpr int phrases[][8] = {
+          {4, 16, 17, 19, 5, 4, 18, 16},     // jab, reset, lunge
+          {1, 23, 20, 21, 22, 23, 2, 1},     // low scoop and sweep
+          {12, 24, 25, 14, 26, 27, 15, 0},   // overhead, snap, recover
+          {3, 28, 29, 30, 31, 3, 8, 1},      // step through a turn
+          {4, 19, 5, 16, 17, 23, 22, 1},
+          {8, 20, 21, 3, 9, 10, 11, 31},
+          {12, 13, 25, 6, 7, 27, 20, 23},
+          {1, 28, 29, 30, 31, 21, 20, 0}};
+      static constexpr int easy[] = {0, 1, 23, 1, 4, 16, 4, 0};
+      int key = quiet ? easy[beat % 8] : phrases[(beat / 4) % 8][int(b * 2) % 8];
+      return {111 + key, bool((beat / 4) % 2), 0., 0.};
+    }
     // Industrial: alternate planted sweeps and punches with a full turn
     // and an overhead wind-up. Land heavy accents on whole beats.
     static constexpr int industrial[][8] = {
