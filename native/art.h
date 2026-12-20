@@ -96,6 +96,18 @@ int pose(double b, int dance, bool &flip, bool impact, Motion motion) {
              groove[] = {0, 18, 18, 0, 7, 7, 0, 18},
              dab[] = {28, 28, 28, 28, 29, 30, 30, 29},
              drop[] = {25, 16, 4, 17, 26, 5, 27, 27, 22, 3, 23, 24};
+  if (dance == 4) {
+    // Keep both the wind-up and impact inside the selected dance.
+    if (!impact && motion != Motion::Dance) {
+      static constexpr int chill[] = {30, 29, 28, 29, 30, 29, 28, 29};
+      int step = int(b * (motion == Motion::Rest ? .5 : 1)) % 8;
+      flip ^= step >= 4;
+      return chill[step];
+    }
+    int j = int(b * (impact ? 8 : 4)) % 16;
+    flip ^= j < 5 || j == 15;
+    return dab[j % 8];
+  }
   if (impact)
     return drop[int(b * 3) % 12];
   // A small step every two beats in quiet intros, then one per beat.
@@ -105,11 +117,6 @@ int pose(double b, int dance, bool &flip, bool impact, Motion motion) {
     return quiet[int(b / 2) % 8];
   if (motion == Motion::Sway)
     return buildup[int(b) % 8];
-  if (dance == 4) {
-    int j = int(b * 4) % 16;
-    flip ^= j < 5 || j == 15;
-    return dab[j % 8];
-  }
   if (dance == 3)
     return groove[int(b) % 8];
   if (dance == 2)

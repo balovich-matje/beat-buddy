@@ -617,6 +617,20 @@ int main(int argc, char **argv) {
   if (!test && args.contains("--skin"))
     ui.skin.setCurrentText(args.value(args.indexOf("--skin") + 1));
   if (test) {
+    for (auto motion : {Motion::Rest, Motion::Sway, Motion::Dance}) {
+      for (bool impact : {false, true}) {
+        int seen = 0;
+        for (int tick = 0; tick < 128; ++tick) {
+          bool flip = false;
+          int frame = pose(tick / 8., 4, flip, impact, motion);
+          if (frame < 28 || frame > 30)
+            return 8;
+          seen |= 1 << (frame - 28);
+        }
+        if (seen != 7)
+          return 9;
+      }
+    }
     QVector<float> tone(48000);
     for (int i = 0; i < tone.size(); i++)
       tone[i] = .4 * sin(i * .0157);
