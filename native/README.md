@@ -6,6 +6,6 @@ This branch is local. Do not push its old history. The public repository is sepa
 
 ## Optional footwork
 
-A skin may add a `footwork` array of 32 relative transparent PNG paths alongside `frames`. Use the same scale and foot line as the base poses. The first 16 provide running man, heel/toe, kicks and turn poses in groups of four. The next 16 provide eight groove poses, four turn views and four back-kick transitions. See `footwork.h` for sequence order and mirroring. The extra frames enable Jumpstyle in place of Jump for that skin. Dab keeps its own sequence. Skins without the array retain the original routines.
+A skin may add a `footwork` array of 32 or 48 relative transparent PNG paths alongside `frames`. Use the same scale and foot line as the base poses. The first 16 provide running man, heel/toe, kicks and turn poses in groups of four. The next 16 provide eight groove poses, four turn views and four back-kick transitions. The extended set adds 16 Jumpstyle frames in four groups of four for crossover kicks, heel taps, scissors and turning kicks. See `footwork.h` for sequence order and mirroring. The extra frames enable Jumpstyle in place of Jump for that skin. Dab keeps its own sequence. Skins without the array retain the original routines.
 
-Launch with `--skin "Name" --dance Shuffle` to select the dancer and routine. Open Characters or Visualizer gallery to expand the settings window. Select cards to preview changes and use × to collapse the panel.
+Launch with `--skin "Name" --dance Shuffle` to select the dancer and routine. Open Characters & Visualizers to expand the settings window. Select cards to preview changes and use × to collapse the panel.

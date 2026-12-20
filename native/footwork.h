@@ -9,7 +9,7 @@ struct Step {
 
 // Sheet rows: running man, heel/toe, jumpstyle, turn. Negative cues mirror
 // a pose using -(index + 1), so even pose zero can face either way.
-inline Step footwork(const Beat &music, int dance) {
+inline Step footwork(const Beat &music, int dance, bool extended) {
   const double b = music.songBeat;
   const int beat = int(b);
   const double phase = b - beat;
@@ -29,12 +29,52 @@ inline Step footwork(const Beat &music, int dance) {
   static constexpr int turn[] = {12, 13, 14, 24, 25, 26, -28, -14};
   static constexpr int kicks[] = {8,  10, 9, 28, 29, 30, 31, 2,
                                   10, 0,  3, 28, 11, 30, 31, 9};
+  static constexpr int pop[] = {19, 20, 21,  22, 23, 20, -22, 19,
+                                17, 16, -18, 20, 18, 19, -19, 16};
   static constexpr int groove[] = {17, 16, 18,  19, -19, 19, 17, 20,
                                    21, 20, -22, 20, 22,  23, 19, 16};
+  // Quarter-beat keys. Each group starts with a contact or accent,
+  // then recovers, transfers weight and prepares the next contact.
+  static constexpr int jump[][16] = {
+      {8, 10, 9, 28, 29, 30, 31, 2, 10, 42, 3, 28, 11, 30, 31,
+       33}, // front/back
+      {36, 34, 35, 38, 32, 33, 34, 35, -37, -35, -36, -39, -33, -34, -36,
+       39}, // crosses
+      {42, 43, 41, 40, 29, 30, 40, 43, 10, 42, 41, 40, 11, 28, 31,
+       45}, // scissors
+      {44, 45, 46, 25, -45, -46, -47, 26, -30, -31, -32, -10, -9, -11, -10,
+       39}, // pivot
+      {-37, -38, -35, -36, 36, 37, 34, 35, 32, 38, 39, 47, -33, -39, 39, -29},
+      {-12, -31, -32, -10, -9, -11, -4, -29, -30, -31, -41, -44, -43, -42, -41,
+       -46},
+      {-45, -46, -47, 15, 44, 45, 24, 27, 8, 9, 31, 28, 29, 30, 31, 38},
+      {32, 33, 34, 35, -33, -34, 39, 47, 36, 37, 35, 33, 10, 3, 31, 9}};
+  static constexpr int build[] = {42,  43,  40,  31,  10,  3,   11,  28,
+                                  36,  34,  -37, -35, 37,  35,  -38, 39,
+                                  -43, -44, -41, -32, -11, -4,  -12, -29,
+                                  -37, -35, 36,  34,  -38, -36, 37,  31};
   const bool freestyleKick = dance == 0 && (beat / 4) % 4 == 2;
   if (dance == 3 || (dance == 0 && (beat / 4) % 4 == 3)) {
-    cue = quiet ? 16 + beat % 2 : groove[int(b * 2) % (strong ? 16 : 8)];
+    const auto &moves =
+        extended && (music.drop || (beat / 8) % 2) ? pop : groove;
+    cue = quiet ? 16 + beat % 2 : moves[int(b * 2) % (strong ? 16 : 8)];
     lift = .01 * pulse;
+  } else if (extended && (dance == 2 || freestyleKick)) {
+    // Keep the phrase clock running through changes in intensity.
+    const int phrase = dance == 2 ? beat / 4 : beat / 16;
+    if (quiet)
+      cue = build[beat % 32];
+    else if (!strong)
+      cue = build[int(b * 2) % 32];
+    else
+      cue = jump[phrase % 8][tick % 16];
+    if ((phrase / 8) % 2)
+      cue = -cue - 1;
+    int index = cue < 0 ? -cue - 1 : cue;
+    lift = (quiet ? .006 : music.drop ? .075 : strong ? .042 : .018) * pulse;
+    // Short airborne silhouettes need clearance even at the beat boundary.
+    if (index == 47 || index == 32 || index == 41)
+      lift = (index == 41 ? .045 : .105) + .02 * pulse;
   } else if (quiet) {
     cue = taps[beat % 4];
   } else if (dance == 2 || freestyleKick) {

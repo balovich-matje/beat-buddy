@@ -122,7 +122,7 @@ struct Overlay : QWidget {
              .29 + .06 * setting("radius", 1), rhythm);
       int dance = setting("dance");
       if (dance != 4 && cast[skin].hasFootwork) {
-        auto step = footwork(rhythm, dance);
+        auto step = footwork(rhythm, dance, cast[skin].extendedSteps);
         k = step.frame;
         flip ^= step.reverse;
         travel =
@@ -134,7 +134,7 @@ struct Overlay : QWidget {
     if (!cast.empty()) {
       p.save();
       p.translate(travel);
-      p.translate(width() / 2., height() * .97);
+      p.translate(width() / 2., qRound(height() * .97));
       if (flip)
         p.scale(-1, 1);
       double h = height() * .9;
@@ -144,6 +144,19 @@ struct Overlay : QWidget {
       p.translate(0, h * 42 / 512);
       auto pix = cast[skin].frames[k];
       auto size = pix.size().scaled(int(h), int(h), Qt::KeepAspectRatio);
+      // Filter down to device pixels once per sprite and display size.
+      // A single bilinear sample can lose fine outlines on small overlays.
+      int pixels = qRound(int(h) * devicePixelRatioF() * cast[skin].scale);
+      if (pix.width() > pixels || pix.height() > pixels) {
+        QString key = QString("dancer/%1/%2").arg(pix.cacheKey()).arg(pixels);
+        QPixmap filtered;
+        if (!QPixmapCache::find(key, &filtered)) {
+          filtered = pix.scaled(pixels, pixels, Qt::KeepAspectRatio,
+                                Qt::SmoothTransformation);
+          QPixmapCache::insert(key, filtered);
+        }
+        pix = filtered;
+      }
       p.drawPixmap(QRect(-size.width() / 2,
                          -size.height() - (k == 4 ? height() / 8 : 0),
                          size.width(), size.height()),
@@ -209,8 +222,8 @@ struct Studio : QWidget {
     return qRound64(displayPosition);
   }
   int uid = 0;
-  bool live = false, played = false;
-  QStringList stars, lineup;
+  bool live = false;
+  QPushButton *openGallery = nullptr;
   QWidget gallery;
   QTabBar tabs;
   QGridLayout grid;
@@ -279,13 +292,6 @@ struct Studio : QWidget {
     if (d->id)
       focus(d->id);
   }
-  void next() {
-    if (lineup.empty())
-      return;
-    auto name = lineup[(lineup.indexOf(cast[current()->skin].name) + 1) %
-                       lineup.size()];
-    selectSkin(name);
-  }
   void selectSkin(const QString &name) {
     for (int i = 0; i < cast.size(); ++i)
       if (cast[i].name == name) {
@@ -301,9 +307,6 @@ struct Studio : QWidget {
       stopTap();
     live = false;
     meter.reset();
-    if (played && setting("rotate"))
-      next();
-    played = true;
     f = QFileInfo(f).absoluteFilePath();
     reportedPosition = -1;
     plan.open(QUrl::fromLocalFile(f));
@@ -338,6 +341,7 @@ struct Studio : QWidget {
   }
   void collapse() {
     gallery.hide();
+    openGallery->setChecked(false);
     layout()->activate();
     adjustSize();
   }
@@ -352,17 +356,8 @@ struct Studio : QWidget {
       delete i;
     }
 
-    QList<int> ids;
-    for (int i = 0; i < (fx ? effects.size() : cast.size()); i++)
-      ids << i;
-    if (!fx)
-      std::stable_sort(ids.begin(), ids.end(), [&](int a, int b) {
-        return stars.contains(cast[a].name) > stars.contains(cast[b].name);
-      });
-    int j = 0;
-    for (int i : ids) {
-      int row = j / 3 * 2, col = j % 3;
-      j++;
+    for (int i = 0; i < (fx ? effects.size() : cast.size()); ++i) {
+      int row = i / 3, col = i % 3;
       auto *btn = new QToolButton;
       btn->setText(fx ? effects[i] : cast[i].name);
       btn->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
@@ -380,29 +375,9 @@ struct Studio : QWidget {
           selectSkin(cast[i].name);
         highlight();
       });
-      if (!fx) {
-        auto n = cast[i].name;
-        auto *bar = new QWidget;
-        auto *l = new QHBoxLayout(bar);
-        l->setContentsMargins(2, 0, 2, 6);
-        for (QString key : {"stars", "lineup"}) {
-          auto &list = key == "stars" ? stars : lineup;
-          auto *cb = new QCheckBox(key == "stars" ? "★" : "Lineup");
-          cb->setChecked(list.contains(n));
-          l->addWidget(cb);
-          connect(cb, &QCheckBox::toggled, this, [this, n, key](bool on) {
-            auto &ls = key == "stars" ? stars : lineup;
-            if (on)
-              ls << n;
-            else
-              ls.removeAll(n);
-            prefs->setValue(key, ls);
-          });
-        }
-        grid.addWidget(bar, row + 1, col);
-      }
     }
     highlight();
+    openGallery->setChecked(true);
     gallery.show();
     layout()->activate();
     adjustSize();
@@ -457,8 +432,6 @@ struct Studio : QWidget {
       browse(index == 1);
       scroll->verticalScrollBar()->setValue(0);
     });
-    stars = prefs->value("stars").toStringList();
-    lineup = prefs->value("lineup").toStringList();
     add();
     player.setAudioOutput(&output);
     player.setAudioBufferOutput(&buffers);
@@ -479,37 +452,65 @@ struct Studio : QWidget {
               }
             });
     auto *layout = new QVBoxLayout(settings);
-    layout->setContentsMargins(12, 10, 12, 10);
-    layout->setSpacing(1);
-    auto *openGallery = new QPushButton("Characters  ›");
-    connect(openGallery, &QPushButton::clicked, this, [this] {
-      if (gallery.isVisible() && !fxGallery)
-        collapse();
+    layout->setContentsMargins(16, 14, 16, 14);
+    layout->setSpacing(6);
+    settings->setStyleSheet(R"(
+      QPushButton, QComboBox {
+        background-color: rgba(128,128,128,0.13);
+        border: 1px solid rgba(128,128,128,0.22);
+        border-radius: 7px;
+        padding: 0 6px;
+        min-height: 25px;
+      }
+      QPushButton:hover, QComboBox:hover { background-color: rgba(69,157,213,0.16); }
+      QPushButton:pressed, QPushButton:checked { background-color: rgba(69,157,213,0.25); }
+      QPushButton:focus, QComboBox:focus { border-color: #459dd5; }
+      QPushButton#galleryToggle {
+        color: #60b8ef; font-weight: bold; min-height: 31px;
+        border-color: rgba(69,157,213,0.55);
+      }
+      QPushButton#galleryToggle:checked { background-color: rgba(69,157,213,0.2); }
+      QComboBox { padding-left: 10px; }
+    )");
+    openGallery = new QPushButton("Characters && Visualizers");
+    openGallery->setObjectName("galleryToggle");
+    openGallery->setCheckable(true);
+    layout->addWidget(openGallery);
+    connect(openGallery, &QPushButton::clicked, this, [this](bool on) {
+      if (on)
+        browse(fxGallery);
       else
-        browse(false);
+        collapse();
     });
     auto section = [&](QString title) {
       auto *l = new QLabel(title);
-      l->setStyleSheet("font-weight:bold;color:#459dd5;padding-top:6px;border-"
-                       "top:1px solid #77777770");
+      l->setStyleSheet("font-size:11px; font-weight:600; letter-spacing:1px; "
+                       "color:#459dd5; padding-top:6px;");
       layout->addWidget(l);
     };
     auto row = [&]() {
       auto *r = new QHBoxLayout;
-      r->setSpacing(5);
+      r->setSpacing(6);
       layout->addLayout(r);
       return r;
     };
     auto btn = [this](auto *l, QString name, auto fn) {
       auto *b = new QPushButton(name);
-      l->addWidget(b);
+      b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+      l->addWidget(b, 1);
       connect(b, &QPushButton::clicked, this, fn);
       return b;
     };
+    auto field = [&](QString name) {
+      auto *r = row();
+      auto *label = new QLabel(name);
+      label->setFixedWidth(100);
+      r->addWidget(label);
+      return r;
+    };
     auto choice = [&](QString key, QString name, QStringList values,
                       int def = 0) {
-      auto *r = row();
-      r->addWidget(new QLabel(name));
+      auto *r = field(name);
       auto *c = new QComboBox;
       c->setObjectName(key);
       r->addWidget(c, 1);
@@ -526,18 +527,20 @@ struct Studio : QWidget {
     auto check = [&](auto *r, QString key, QString text, int def) {
       auto *c = new QCheckBox(text);
       c->setChecked(setting(key, def));
-      r->addWidget(c);
+      r->addWidget(c, 1);
       connect(c, &QCheckBox::toggled, this, [this, key](bool b) {
         prefs->setValue(key, int(b));
         for (auto *d : dancers)
           d->configure();
       });
     };
-    section("SETTINGS");
-    auto *r = row();
-    r->addWidget(openGallery, 1);
     layout->addWidget(&target);
+    auto *r = row();
     btn(r, "Center", [this] { current()->center(); });
+    btn(r, "Mirror", [this] {
+      current()->mirror = !current()->mirror;
+      refresh(target.currentIndex());
+    });
     connect(&target, &QComboBox::activated, this,
             [this](int) { focus(current()->id); });
     btn(r, "+ Pack", [this] {
@@ -556,10 +559,6 @@ struct Studio : QWidget {
     });
     r = row();
     btn(r, "+ Dancer", [this] { add(); });
-    btn(r, "Mirror", [this] {
-      current()->mirror = !current()->mirror;
-      refresh(target.currentIndex());
-    });
     btn(r, "Remove extras", [this] {
       if (current()->id)
         remove(current()->id);
@@ -567,9 +566,6 @@ struct Studio : QWidget {
         while (dancers.size() > 1)
           remove(dancers.last()->id);
     });
-    r = row();
-    check(r, "rotate", "Rotate on next file", 0);
-    btn(r, "Next", [this] { next(); });
     section("DANCE & DISPLAY");
     danceChoice = choice("dance", "Dance",
                          {"Freestyle", "Shuffle", "Jump", "Groove", "Dab"});
@@ -577,24 +573,35 @@ struct Studio : QWidget {
     QStringList sizes = {"Small", "Medium", "Large"};
     choice("size", "Display size", sizes);
     section("VISUALIZER");
-    btn(layout, "Visualizer gallery  ›", [this] {
-      if (gallery.isVisible() && fxGallery)
-        collapse();
-      else
-        browse(true);
-    });
     choice("radius", "Effect size", sizes, 1);
     auto mode = choice("cycle", "Color mode", {"Fixed", "Color Cycle"}, 1);
-    auto preset =
-        choice("preset", "Color",
-               {"Ice", "Pink", "Amber", "Mint", "Violet", "Sun", "Snow"});
+    auto *controls = new QStackedWidget;
+    controls->setFixedHeight(mode->sizeHint().height());
+    auto *fixed = new QWidget;
+    auto *fixedRow = new QHBoxLayout(fixed);
+    fixedRow->setContentsMargins(0, 0, 0, 0);
+    fixedRow->setSpacing(6);
+    auto *preset = new QComboBox;
+    preset->addItems({"Ice", "Pink", "Amber", "Mint", "Violet", "Sun", "Snow"});
+    preset->setCurrentIndex(setting("preset"));
+    fixedRow->addWidget(preset, 2);
+    controls->addWidget(fixed);
+    auto *cycling = new QWidget;
+    auto *cycleRow = new QHBoxLayout(cycling);
+    cycleRow->setContentsMargins(0, 0, 0, 0);
+    controls->addWidget(cycling);
+    auto *controlLabel = new QLabel;
+    controlLabel->setFixedWidth(100);
+    r = row();
+    r->addWidget(controlLabel);
+    r->addWidget(controls, 1);
     connect(preset, &QComboBox::activated, this, [](int i) {
+      prefs->setValue("preset", i);
       prefs->setValue("color",
                       QStringList{"#48ddff", "#ff64af", "#ffb144", "#60ffbd",
                                   "#bf86ff", "#fff166", "#ffffff"}[i]);
     });
-    r = row();
-    auto custom = btn(r, "Custom color", [this] {
+    btn(fixedRow, "Custom", [this] {
       auto c = QColorDialog::getColor(tint(), this);
       if (c.isValid())
         prefs->setValue("color", c.name());
@@ -603,14 +610,12 @@ struct Studio : QWidget {
     speed->setRange(10, 120);
     speed->setInvertedAppearance(true);
     speed->setValue(setting("speed", 45));
-    r->addWidget(new QLabel("Cycle speed"));
-    r->addWidget(speed);
+    cycleRow->addWidget(speed);
     connect(speed, &QSlider::valueChanged,
             [](int v) { prefs->setValue("speed", v); });
     auto enable = [=](int i) {
-      custom->setDisabled(i);
-      preset->setDisabled(i);
-      speed->setEnabled(i);
+      controls->setCurrentIndex(i);
+      controlLabel->setText(i ? "Cycle speed" : "Color");
     };
     connect(mode, &QComboBox::currentIndexChanged, this, enable);
     enable(mode->currentIndex());
@@ -618,7 +623,7 @@ struct Studio : QWidget {
     r = row();
     btn(r, "Listen / stop", [this] { listen(); });
 #ifdef Q_OS_MACOS
-    check(r, "autoListen", "Listen on launch", 1);
+    check(r, "autoListen", "On launch", 1);
     r = row();
 #endif
     btn(r, "Open music…", [this] { open(QFileDialog::getOpenFileName(this)); });
@@ -631,14 +636,18 @@ struct Studio : QWidget {
         player.play();
     });
     r = row();
+    r->setSpacing(10);
     check(r, "top", "On top", 1);
     check(r, "spaces", "All desktops", 1);
     btn(r, "Hide / Show",
         [this] { prefs->setValue("hidden", 1 - setting("hidden")); });
     status.setMinimumWidth(0);
     status.setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
-    status.setMaximumWidth(314);
+    status.setFixedHeight(18);
+    status.setText("Ready");
+    status.setStyleSheet("font-size:11px;color:#949ba5;");
     layout->addWidget(&status);
+    layout->addStretch();
     r = row();
     btn(r, "Check updates", [this] {
       auto *net = new QNetworkAccessManager(this);
@@ -659,11 +668,10 @@ struct Studio : QWidget {
       });
     });
     btn(r, "Quit", [] { qApp->quit(); });
-    layout->addStretch();
     refresh(0);
-    left->setFixedWidth(qMax(342, layout->minimumSize().width() + 18));
+    left->setFixedWidth(qMax(356, layout->minimumSize().width() + 18));
     left->setFixedHeight(
-        qMin(640, screen()->availableGeometry().height() - 64));
+        qMin(604, screen()->availableGeometry().height() - 64));
     shell->setSizeConstraint(QLayout::SetFixedSize);
     tray.setIcon(QIcon(cast.first().frames[0]));
     menu.addAction("Options", this, [this] { focus(0); });
@@ -803,13 +811,28 @@ int main(int argc, char **argv) {
                           : j < 32 ? Motion::Sway
                                    : Motion::Dance;
           rhythm.drop = j >= 112;
-          auto step = footwork(rhythm, dance);
+          auto step = footwork(rhythm, dance, cast[i].extendedSteps);
           if (step.frame < 31 || step.frame >= cast[i].frames.size() ||
               std::abs(step.slide) > .13 || ui.current()->grab().isNull())
             return 12;
         }
       }
     }
+    // The extended pack must actually exercise its complete movement set.
+    QSet<int> used;
+    for (int mode = 0; mode < 4; ++mode) {
+      Beat testBeat;
+      testBeat.motion = Motion::Dance;
+      for (int tick = 0; tick < 128; ++tick) {
+        testBeat.songBeat = tick / 4.;
+        auto step = footwork(testBeat, mode, true);
+        if (step.frame < 31 || step.frame >= 79)
+          return 18;
+        used.insert(step.frame);
+      }
+    }
+    if (used.size() != 48)
+      return 19;
     int compact = ui.width();
     ui.browse(true);
     if (ui.cards.size() != 12 || ui.dancers.size() != 1)

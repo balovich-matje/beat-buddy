@@ -6,6 +6,7 @@ struct Skin {
   QList<QPixmap> frames;
   double scale = 1;
   bool hasFootwork = false;
+  bool extendedSteps = false;
 };
 QList<Skin> cast;
 bool loadPack(QString dir) {
@@ -45,8 +46,10 @@ bool loadPack(QString dir) {
       auto im = reader.read();
       if (im.isNull())
         return false;
-      skin.frames << QPixmap::fromImage(
-          im.scaled(352, 352, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+      // Keep native detail through the final high-DPI paint.
+      if (im.width() > 512 || im.height() > 512)
+        im = im.scaled(512, 512, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+      skin.frames << QPixmap::fromImage(im);
       return true;
     };
     for (QJsonValue p : poses) {
@@ -70,12 +73,13 @@ bool loadPack(QString dir) {
     }
     if (value.toObject().contains("footwork")) {
       auto extra = value["footwork"].toArray();
-      if (extra.size() != 32)
+      if (extra.size() != 32 && extra.size() != 48)
         return false;
       for (auto path : extra)
         if (!load(path.toString()))
           return false;
       skin.hasFootwork = true;
+      skin.extendedSteps = extra.size() == 48;
     }
     // The bundled Ultimate standing frame spans 360 of 512 pixels.
     if (value.toObject()["id"] == "ultimate" && skin.name == "Ultimate Bunny")
@@ -109,8 +113,10 @@ int pose(double b, int dance, bool &flip, bool impact, Motion motion) {
     // Land on alternating beats. Mirror only while passing through center.
     int beat = int(b);
     double phase = b - beat;
-    double release = impact ? .55 : motion == Motion::Dance ? .45
-                                  : motion == Motion::Sway ? .33 : .25;
+    double release = impact                    ? .55
+                     : motion == Motion::Dance ? .45
+                     : motion == Motion::Sway  ? .33
+                                               : .25;
     double center = (release + .85) / 2;
     flip ^= (beat % 2 == 0) != (phase >= center);
     if (phase < release)
