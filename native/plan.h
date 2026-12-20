@@ -116,6 +116,7 @@ struct Plan {
       live = spectrum[t / 3];
     if (period > 0) {
       live.beat = qMax(0., (t - offset) / period);
+      live.songBeat = live.beat;
       live.motion = motion.value(t, Motion::Rest);
       live.drop = false;
       for (int hit : drops)

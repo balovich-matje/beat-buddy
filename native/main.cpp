@@ -118,7 +118,9 @@ struct Overlay : QWidget {
     if (rhythm.active) {
       effect(p, rect(), setting("fx", 8), tint(),
              .29 + .06 * setting("radius", 1), rhythm);
-      k = pose(rhythm.beat, setting("dance"), flip, rhythm.drop, rhythm.motion);
+      int dance = setting("dance");
+      k = pose(dance == 4 ? rhythm.songBeat : rhythm.beat, dance, flip,
+               rhythm.drop, rhythm.motion);
     }
     if (!cast.empty()) {
       p.save();
@@ -625,6 +627,8 @@ int main(int argc, char **argv) {
           int frame = pose(tick / 8., 4, flip, impact, motion);
           if (frame < 28 || frame > 30)
             return 8;
+          if (tick % 8 == 0 && (frame != 28 || flip != (tick % 16 == 0)))
+            return 10;
           seen |= 1 << (frame - 28);
         }
         if (seen != 7)

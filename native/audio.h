@@ -109,6 +109,7 @@ struct Beat {
   Motion motion = Motion::Rest;
   std::array<double, 21> bars{};
   double beat = 0, level = 0;
+  double songBeat = 0; // Continuous across drop and quiet-mode overrides.
   bool active = false, drop = false;
 };
 class Meter {
@@ -213,6 +214,7 @@ public:
       avg = .93 * avg + .07 * bass;
       state.level = qMin(1., peak / qMax(.001, ref));
       state.beat = last < 0 ? clock / period : base + (clock - last) / period;
+      state.songBeat = state.beat;
       if (state.motion != Motion::Dance)
         state.beat = clock / .5;
       state.drop = clock - impact < period * 4 && state.motion == Motion::Dance;

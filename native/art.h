@@ -94,19 +94,18 @@ int pose(double b, int dance, bool &flip, bool impact, Motion motion) {
   int i = int(b * 2);
   static int jump[] = {15, 16, 4, 17, 5, 5, 0, 0},
              groove[] = {0, 18, 18, 0, 7, 7, 0, 18},
-             dab[] = {28, 28, 28, 28, 29, 30, 30, 29},
              drop[] = {25, 16, 4, 17, 26, 5, 27, 27, 22, 3, 23, 24};
   if (dance == 4) {
-    // Keep both the wind-up and impact inside the selected dance.
-    if (!impact && motion != Motion::Dance) {
-      static constexpr int chill[] = {30, 29, 28, 29, 30, 29, 28, 29};
-      int step = int(b * (motion == Motion::Rest ? .5 : 1)) % 8;
-      flip ^= step >= 4;
-      return chill[step];
-    }
-    int j = int(b * (impact ? 8 : 4)) % 16;
-    flip ^= j < 5 || j == 15;
-    return dab[j % 8];
+    // Land on alternating beats. Mirror only while passing through center.
+    int beat = int(b);
+    double phase = b - beat;
+    double release = impact ? .55 : motion == Motion::Dance ? .45
+                                  : motion == Motion::Sway ? .33 : .25;
+    double center = (release + .85) / 2;
+    flip ^= (beat % 2 == 0) != (phase >= center);
+    if (phase < release)
+      return 28;
+    return phase < release + .12 || phase >= .85 ? 29 : 30;
   }
   if (impact)
     return drop[int(b * 3) % 12];
