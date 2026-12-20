@@ -1,0 +1,681 @@
+#include "art.h"
+#include "plan.h"
+#include <QtNetwork>
+#include <iostream>
+QSettings *prefs;
+QElapsedTimer timer;
+Beat rhythm;
+int setting(QString k, int def = 0) { return prefs->value(k, def).toInt(); }
+double seconds() { return timer.elapsed() / 1000.; }
+QColor tint() {
+  return setting("cycle", 1)
+             ? QColor::fromHsvF(
+                   fmod(seconds() / qMax(10, setting("speed", 45)), 1.), .75,
+                   1.)
+             : QColor(prefs->value("color", "#48ddff").toString());
+}
+struct Overlay : QWidget {
+  int id, skin = 0;
+  bool mirror = false, hover = false, drag = false;
+  double flash = 0, nap = 0;
+  QPoint anchor;
+  std::function<void(int)> edit, remove;
+  std::function<void(QString)> play;
+  Overlay(int i)
+      : QWidget(nullptr, Qt::FramelessWindowHint | Qt::Tool |
+                             Qt::WindowDoesNotAcceptFocus),
+        id(i) {
+#ifdef Q_OS_MACOS
+    setAttribute(Qt::WA_MacAlwaysShowToolWindow);
+#endif
+    setAttribute(Qt::WA_TranslucentBackground);
+    setAttribute(Qt::WA_ShowWithoutActivating);
+    setAcceptDrops(true);
+    setMouseTracking(true);
+  }
+  QString role() { return id ? QString("Extra %1").arg(id) : "Main"; }
+  void place(QPoint at, QScreen *screen) {
+    if (!screen)
+      screen = QGuiApplication::primaryScreen();
+    auto r = screen->geometry();
+    r.setTop(screen->availableGeometry().top());
+    move(qBound(r.x(), at.x(), r.right() - width() + 1),
+         qBound(r.y(), at.y(), r.bottom() - height() + 1));
+  }
+  void center() {
+    place(screen()->availableGeometry().center() - rect().center(), screen());
+    flash = seconds() + 1.25;
+  }
+  void configure() {
+    int h = 144 + 72 * setting("size");
+    setFixedSize(h * 7 / 6, h);
+    setWindowFlag(Qt::WindowStaysOnTopHint, setting("top", 1));
+    place(pos(), screen());
+#ifdef Q_OS_MACOS
+    desktops((void *)winId(), setting("spaces", 1));
+#endif
+  }
+  void enterEvent(QEnterEvent *) override {
+    hover = true;
+    update();
+  }
+  void leaveEvent(QEvent *) override {
+    hover = false;
+    update();
+  }
+  void mousePressEvent(QMouseEvent *e) override {
+    if (e->position().y() < 25) {
+      if (e->position().x() < width() / 3)
+        remove(id);
+      else
+        edit(id);
+      return;
+    }
+    anchor = e->position().toPoint();
+    drag = true;
+  }
+  void mouseMoveEvent(QMouseEvent *e) override {
+    if (drag) {
+      auto pt = e->globalPosition().toPoint();
+      place(pt - anchor, QGuiApplication::screenAt(pt));
+    }
+  }
+  void mouseReleaseEvent(QMouseEvent *) override {
+    drag = false;
+    if (!id)
+      prefs->setValue("pos", pos());
+  }
+  void dragEnterEvent(QDragEnterEvent *e) override {
+    if (e->mimeData()->hasUrls())
+      e->acceptProposedAction();
+  }
+  void dropEvent(QDropEvent *e) override {
+    play(e->mimeData()->urls().first().toLocalFile());
+  }
+  void tick() {
+    bool visible = !setting("hidden") && (rhythm.active || setting("idle") ||
+                                          flash > seconds() || drag);
+    if (visible != isVisible())
+      setVisible(visible);
+    if (!rhythm.active) {
+      if (!nap)
+        nap = seconds() + QRandomGenerator::global()->bounded(8, 15);
+      if (seconds() > nap + 3)
+        nap = seconds() + QRandomGenerator::global()->bounded(12, 31);
+    } else
+      nap = 0;
+    if (visible)
+      update();
+  }
+  void paintEvent(QPaintEvent *) override {
+    QPainter p(this);
+    p.setRenderHint(QPainter::SmoothPixmapTransform);
+    p.setRenderHint(QPainter::Antialiasing);
+    double now = seconds();
+    bool flip = mirror;
+    int k = setting("idle") == 2 ? (hover ? 27 : 7)
+                                 : (int(now / 2) % 6 == 5 ? 7 : 6);
+    if (rhythm.active) {
+      effect(p, rect(), setting("fx", 8), tint(),
+             .29 + .06 * setting("radius", 1), rhythm);
+      k = pose(rhythm.beat, setting("dance"), flip, rhythm.drop, rhythm.motion);
+    }
+    if (!cast.empty()) {
+      p.save();
+      p.translate(width() / 2., height() * .97);
+      if (flip)
+        p.scale(-1, 1);
+      double h = height() * .9;
+      // Scale around the pack foot line, not the canvas bottom.
+      p.translate(0, -h * 42 / 512);
+      p.scale(cast[skin].scale, cast[skin].scale);
+      p.translate(0, h * 42 / 512);
+      auto pix = cast[skin].frames[k];
+      auto size = pix.size().scaled(int(h), int(h), Qt::KeepAspectRatio);
+      p.drawPixmap(QRect(-size.width() / 2,
+                         -size.height() - (k == 4 ? height() / 8 : 0),
+                         size.width(), size.height()),
+                   pix);
+      p.restore();
+    }
+    if (nap && now >= nap && setting("idle")) {
+      p.setOpacity(qBound(0., sin((now - nap) * 1.047) * 2, 1.));
+      p.setPen(Qt::white);
+      p.drawText(QPointF(width() * .72, height() * (.4 - .07 * (now - nap))),
+                 "Zzz");
+      p.setOpacity(1);
+    }
+    if (now < flash) {
+      p.setPen(QPen(Qt::cyan, 3));
+      p.drawRoundedRect(rect().adjusted(2, 2, -2, -2), 12, 12);
+    }
+    if (hover || now < flash) {
+      p.setPen(Qt::NoPen);
+      p.setBrush(QColor(20, 22, 36, 220));
+      p.drawRoundedRect(0, 0, width(), 25, 8, 8);
+      p.setPen(Qt::white);
+      p.drawText(0, 0, width(), 25, Qt::AlignCenter,
+                 (id ? QString("×") : QString("Hide")) + "    " + role() +
+                     "    Options");
+    }
+  }
+};
+struct Studio : QWidget {
+  Plan plan;
+  QMediaPlayer player;
+  QAudioOutput output;
+  QAudioBufferOutput buffers;
+  Meter meter;
+  QSystemTrayIcon tray;
+  QMenu menu;
+  QList<Overlay *> dancers;
+  QComboBox target, skin;
+  QLabel status, preview;
+  QTimer frame;
+  int uid = 0;
+  bool live = false, played = false;
+  QStringList stars, lineup;
+  QDialog gallery{this};
+  QGridLayout grid{&gallery};
+  bool fxGallery = false;
+  QList<QPushButton *> cards;
+  Overlay *current() {
+    return dancers.value(qMax(0, target.currentIndex()), dancers.first());
+  }
+  void refresh(int idx) {
+    QSignalBlocker b(target), c(skin);
+    target.clear();
+    skin.clear();
+    for (auto &x : cast)
+      skin.addItem(x.name);
+    for (auto *d : dancers)
+      target.addItem(d->role() + " · " + cast[d->skin].name);
+    target.setCurrentIndex(idx);
+    skin.setCurrentIndex(current()->skin);
+    prefs->setValue("skin", dancers.first()->skin);
+    prefs->setValue("mirror", int(dancers.first()->mirror));
+  }
+  void focus(int id) {
+    for (int i = 0; i < dancers.size(); i++) {
+      auto d = dancers[i];
+      d->flash = d->id == id ? seconds() + 1.25 : 0;
+      if (d->id == id)
+        refresh(i);
+    }
+    show();
+    raise();
+    activateWindow();
+  }
+  void remove(int id) {
+    if (!id) {
+      prefs->setValue("hidden", 1);
+      return;
+    }
+    for (int i = 1; i < dancers.size(); i++)
+      if (dancers[i]->id == id) {
+        auto *d = dancers.takeAt(i);
+        d->hide();
+        d->deleteLater();
+        refresh(0);
+        break;
+      }
+  }
+  void add() {
+    auto *d = new Overlay(uid++);
+    d->edit = [this](int id) { focus(id); };
+    d->remove = [this](int id) { remove(id); };
+    d->play = [this](QString f) { open(f); };
+    d->configure();
+    if (dancers.empty()) {
+      d->skin = qBound(0, setting("skin"), int(cast.size() - 1));
+      d->mirror = setting("mirror");
+      d->center();
+      d->place(prefs->value("pos", d->pos()).toPoint(), d->screen());
+    } else {
+      d->skin = current()->skin;
+      d->place(current()->pos() - QPoint(d->width(), 0), current()->screen());
+    }
+    dancers << d;
+    refresh(dancers.size() - 1);
+    if (d->id)
+      focus(d->id);
+  }
+  void next() {
+    if (lineup.empty())
+      return;
+    auto name = lineup[(lineup.indexOf(cast[current()->skin].name) + 1) %
+                       lineup.size()];
+    skin.setCurrentText(name);
+  }
+  void open(QString f) {
+    if (f.isEmpty())
+      return;
+    if (live)
+      stopTap();
+    live = false;
+    meter.reset();
+    if (played && setting("rotate"))
+      next();
+    played = true;
+    f = QFileInfo(f).absoluteFilePath();
+    plan.open(QUrl::fromLocalFile(f));
+    player.setSource(QUrl::fromLocalFile(f));
+    player.play();
+    status.setText(QFileInfo(f).fileName());
+  }
+  void listen() {
+    if (live) {
+      stopTap();
+      live = false;
+      meter.reset();
+      status.setText("Stopped");
+      return;
+    }
+    player.stop();
+    meter.reset();
+    live = beginTap([this](const float *d, int n, int ch, int r) {
+      meter.feed(d, n, ch, r);
+    });
+    if (!live)
+      stopTap();
+    status.setText(live ? "Listening to system audio"
+                        : "Capture unavailable. Check output and permissions.");
+  }
+  void browse(bool fx) {
+    fxGallery = fx;
+    cards.clear();
+    while (auto *i = grid.takeAt(0)) {
+      delete i->widget();
+      delete i;
+    }
+    gallery.setWindowTitle(fx ? "Visualizer" : "Characters");
+    QList<int> ids;
+    for (int i = 0; i < (fx ? effects.size() : cast.size()); i++)
+      ids << i;
+    if (!fx)
+      std::stable_sort(ids.begin(), ids.end(), [&](int a, int b) {
+        return stars.contains(cast[a].name) > stars.contains(cast[b].name);
+      });
+    int j = 0;
+    for (int i : ids) {
+      int row = j / 3 * 2, col = j % 3;
+      j++;
+      auto *btn = new QPushButton(fx ? effects[i] : cast[i].name);
+      btn->setProperty("idx", i);
+      btn->setIconSize(QSize(90, 86));
+      cards << btn;
+      grid.addWidget(btn, row, col);
+      connect(btn, &QPushButton::clicked, this, [this, fx, i] {
+        if (fx)
+          findChild<QComboBox *>("fx")->setCurrentIndex(i);
+        else
+          skin.setCurrentIndex(i);
+        gallery.hide();
+      });
+      if (!fx) {
+        auto n = cast[i].name;
+        auto *bar = new QWidget;
+        auto *l = new QHBoxLayout(bar);
+        for (QString key : {"stars", "lineup"}) {
+          auto &list = key == "stars" ? stars : lineup;
+          auto *cb = new QCheckBox(key == "stars" ? "★" : "Lineup");
+          cb->setChecked(list.contains(n));
+          l->addWidget(cb);
+          connect(cb, &QCheckBox::toggled, this, [this, n, key](bool on) {
+            auto &ls = key == "stars" ? stars : lineup;
+            if (on)
+              ls << n;
+            else
+              ls.removeAll(n);
+            prefs->setValue(key, ls);
+          });
+        }
+        grid.addWidget(bar, row + 1, col);
+      }
+    }
+    gallery.show();
+    gallery.raise();
+  }
+  Studio() {
+    setWindowTitle("BeatBuddy · Options");
+    setMinimumWidth(416);
+    stars = prefs->value("stars").toStringList();
+    lineup = prefs->value("lineup").toStringList();
+    add();
+    player.setAudioOutput(&output);
+    player.setAudioBufferOutput(&buffers);
+    connect(&buffers, &QAudioBufferOutput::audioBufferReceived, this,
+            [this](const QAudioBuffer &buf) {
+              if (live || !buf.isValid())
+                return;
+              auto f = buf.format();
+              if (f.sampleFormat() == QAudioFormat::Float)
+                meter.feed(buf.constData<float>(), buf.sampleCount(),
+                           f.channelCount(), f.sampleRate());
+              else {
+                QVector<float> a(buf.frameCount());
+                for (int i = 0; i < a.size(); i++)
+                  a[i] = f.normalizedSampleValue(buf.constData<char>() +
+                                                 i * f.bytesPerFrame());
+                meter.feed(a.data(), a.size(), 1, f.sampleRate());
+              }
+            });
+    auto *layout = new QVBoxLayout(this);
+    auto section = [&](QString title) {
+      auto *l = new QLabel(title);
+      l->setStyleSheet("font-weight:bold;color:#459dd5;padding-top:6px;border-"
+                       "top:1px solid #77777770");
+      layout->addWidget(l);
+    };
+    auto row = [&]() {
+      auto *r = new QHBoxLayout;
+      layout->addLayout(r);
+      return r;
+    };
+    auto btn = [this](auto *l, QString name, auto fn) {
+      auto *b = new QPushButton(name);
+      l->addWidget(b);
+      connect(b, &QPushButton::clicked, this, fn);
+      return b;
+    };
+    auto choice = [&](QString key, QString name, QStringList values,
+                      int def = 0) {
+      auto *r = row();
+      r->addWidget(new QLabel(name));
+      auto *c = new QComboBox;
+      c->setObjectName(key);
+      r->addWidget(c, 1);
+      c->addItems(values);
+      c->setCurrentIndex(setting(key, def));
+      connect(c, &QComboBox::currentIndexChanged, this, [this, key](int i) {
+        prefs->setValue(key, i);
+        if (key == "size")
+          for (auto *d : dancers)
+            d->configure();
+      });
+      return c;
+    };
+    auto check = [&](auto *r, QString key, QString text, int def) {
+      auto *c = new QCheckBox(text);
+      c->setChecked(setting(key, def));
+      r->addWidget(c);
+      connect(c, &QCheckBox::toggled, this, [this, key](bool b) {
+        prefs->setValue(key, int(b));
+        for (auto *d : dancers)
+          d->configure();
+      });
+    };
+    section("CHARACTERS");
+    auto *r = row();
+    r->addWidget(&target, 1);
+    btn(r, "Center", [this] { current()->center(); });
+    connect(&target, &QComboBox::activated, this,
+            [this](int) { focus(current()->id); });
+    r = row();
+    r->addWidget(&preview);
+    r->addWidget(&skin, 1);
+    connect(&skin, &QComboBox::currentIndexChanged, this, [this](int i) {
+      if (i < 0)
+        return;
+      current()->skin = i;
+      refresh(target.currentIndex());
+    });
+    btn(r, "Gallery", [this] { browse(false); });
+    btn(r, "+ Pack", [this] {
+      auto dir = QFileDialog::getExistingDirectory(this);
+      if (dir.isEmpty())
+        return;
+      if (!loadPack(dir)) {
+        status.setText("Invalid or duplicate character pack");
+        return;
+      }
+      auto dirs = prefs->value("packs").toStringList();
+      dirs << dir;
+      prefs->setValue("packs", dirs);
+      current()->skin = cast.size() - 1;
+      refresh(target.currentIndex());
+    });
+    r = row();
+    btn(r, "+ Dancer", [this] { add(); });
+    btn(r, "Mirror", [this] {
+      current()->mirror = !current()->mirror;
+      refresh(target.currentIndex());
+    });
+    btn(r, "Remove / clear extras", [this] {
+      if (current()->id)
+        remove(current()->id);
+      else
+        while (dancers.size() > 1)
+          remove(dancers.last()->id);
+    });
+    r = row();
+    check(r, "rotate", "Rotate on next file", 0);
+    btn(r, "Next", [this] { next(); });
+    section("DANCE & DISPLAY");
+    choice("dance", "Dance", {"Freestyle", "Shuffle", "Jump", "Groove", "Dab"});
+    choice("idle", "On silence", {"Hide", "Rest", "Wait"});
+    QStringList sizes = {"Small", "Medium", "Large"};
+    choice("size", "Display size", sizes);
+    section("VISUALIZER");
+    choice("fx", "Style", effects, 8);
+    btn(layout, "Effect gallery", [this] { browse(true); });
+    choice("radius", "Effect size", sizes, 1);
+    auto mode = choice("cycle", "Color mode", {"Fixed", "Color Cycle"}, 1);
+    auto preset =
+        choice("preset", "Color",
+               {"Ice", "Pink", "Amber", "Mint", "Violet", "Sun", "Snow"});
+    connect(preset, &QComboBox::activated, this, [](int i) {
+      prefs->setValue("color",
+                      QStringList{"#48ddff", "#ff64af", "#ffb144", "#60ffbd",
+                                  "#bf86ff", "#fff166", "#ffffff"}[i]);
+    });
+    r = row();
+    auto custom = btn(r, "Custom color", [this] {
+      auto c = QColorDialog::getColor(tint(), this);
+      if (c.isValid())
+        prefs->setValue("color", c.name());
+    });
+    auto speed = new QSlider(Qt::Horizontal);
+    speed->setRange(10, 120);
+    speed->setInvertedAppearance(true);
+    speed->setValue(setting("speed", 45));
+    r->addWidget(new QLabel("Cycle speed"));
+    r->addWidget(speed);
+    connect(speed, &QSlider::valueChanged,
+            [](int v) { prefs->setValue("speed", v); });
+    auto enable = [=](int i) {
+      custom->setDisabled(i);
+      preset->setDisabled(i);
+      speed->setEnabled(i);
+    };
+    connect(mode, &QComboBox::currentIndexChanged, this, enable);
+    enable(mode->currentIndex());
+    section("AUDIO & APP");
+    r = row();
+    btn(r, "Listen / stop", [this] { listen(); });
+#ifdef Q_OS_MACOS
+    check(r, "autoListen", "Listen on launch", 1);
+#endif
+    btn(r, "Open music…", [this] { open(QFileDialog::getOpenFileName(this)); });
+    btn(r, "Play / Pause", [this] {
+      if (live)
+        listen();
+      if (player.isPlaying())
+        player.pause();
+      else
+        player.play();
+    });
+    r = row();
+    check(r, "top", "Always on top", 1);
+    check(r, "spaces", "All desktops", 1);
+    btn(r, "Hide / Show",
+        [this] { prefs->setValue("hidden", 1 - setting("hidden")); });
+    layout->addWidget(&status);
+    r = row();
+    btn(r, "Check updates", [this] {
+      auto *net = new QNetworkAccessManager(this);
+      auto *reply = net->get(
+          QNetworkRequest(QUrl("https://api.github.com/repos/balovich-matje/"
+                               "beat-buddy/releases/latest")));
+      connect(reply, &QNetworkReply::finished, this, [=, this] {
+        auto tag =
+            QJsonDocument::fromJson(reply->readAll())["tag_name"].toString();
+        if (tag.startsWith('v'))
+          tag.remove(0, 1);
+        status.setText(tag.isEmpty() ? "No release available"
+                                     : ("Latest: " + tag));
+        if (QVersionNumber::fromString(tag) > QVersionNumber(0, 7, 0))
+          QDesktopServices::openUrl(QUrl(
+              "https://github.com/balovich-matje/beat-buddy/releases/latest"));
+        net->deleteLater();
+      });
+    });
+    btn(r, "Quit", [] { qApp->quit(); });
+    tray.setIcon(QIcon(cast.first().frames[0]));
+    menu.addAction("Options", this, [this] { focus(0); });
+    menu.addAction("Listen / stop", this, [this] { listen(); });
+    menu.addAction("Quit", qApp, &QApplication::quit);
+    tray.setContextMenu(&menu);
+    connect(&tray, &QSystemTrayIcon::activated, this, [this](auto reason) {
+      if (reason == QSystemTrayIcon::Trigger)
+        focus(0);
+    });
+    connect(qApp, &QGuiApplication::screenRemoved, this, [this] {
+      for (auto *d : dancers)
+        d->configure();
+    });
+    connect(&frame, &QTimer::timeout, this, [this] {
+      rhythm = meter.read();
+      if (live)
+        status.setText(rhythm.active ? "System audio · Signal detected"
+                                     : "Listening · No signal yet");
+      if (player.isPlaying())
+        rhythm = plan.at(player.position(), rhythm);
+      int interval = rhythm.active ? (dancers.size() > 4 ? 33 : 16) : 100;
+      if (frame.interval() != interval)
+        frame.setInterval(interval);
+      for (auto *d : dancers)
+        d->tick();
+      int sample = int(seconds() * 3) % 6;
+      static int poses[] = {0, 1, 8, 9, 11, 3};
+      if (isVisible())
+        preview.setPixmap(cast[current()->skin].frames[poses[sample]].scaled(
+            54, 54, Qt::KeepAspectRatio, Qt::SmoothTransformation));
+      if (gallery.isVisible())
+        for (auto *c : cards) {
+          int i = c->property("idx").toInt();
+          if (fxGallery) {
+            QPixmap img(90, 86);
+            img.fill(QColor("#191827"));
+            QPainter p(&img);
+            Beat beat = rhythm;
+            beat.beat = seconds() * 2;
+            for (int j = 0; j < 21; j++)
+              beat.bars[j] = .5 + .45 * sin(j + beat.beat * 3);
+            effect(p, img.rect(), i, tint(), .34, beat);
+            p.end();
+            c->setIcon(img);
+          } else
+            c->setIcon(cast[i].frames[poses[sample]]);
+        }
+    });
+    frame.start(16);
+  }
+  ~Studio() {
+    frame.stop();
+    if (live)
+      stopTap();
+    player.stop();
+    qDeleteAll(dancers);
+  }
+};
+int main(int argc, char **argv) {
+  QApplication app(argc, argv);
+  app.setQuitOnLastWindowClosed(false);
+  timer.start();
+  auto args = app.arguments();
+  bool test = args.contains("--check");
+  QTemporaryDir tmp;
+  QSettings normal("BeatBuddy", "Native"),
+      temp(tmp.filePath("test.ini"), QSettings::IniFormat);
+  prefs = test ? &temp : &normal;
+  auto base = app.applicationDirPath();
+#ifdef Q_OS_MACOS
+  base += "/../Resources";
+#endif
+  loadPack(base + "/Artwork/Atlas");
+  QDir packs(base + "/Characters");
+  for (auto d : packs.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+    loadPack(packs.filePath(d));
+  for (auto dir : prefs->value("packs").toStringList())
+    loadPack(dir);
+  if (cast.empty()) {
+    qCritical("No packs");
+    return 1;
+  }
+  Studio ui;
+  if (!test && args.contains("--skin"))
+    ui.skin.setCurrentText(args.value(args.indexOf("--skin") + 1));
+  if (test) {
+    QVector<float> tone(48000);
+    for (int i = 0; i < tone.size(); i++)
+      tone[i] = .4 * sin(i * .0157);
+    ui.meter.feed(tone.data(), tone.size(), 1, 48000);
+    rhythm = ui.meter.read();
+    if (!rhythm.active)
+      return 2;
+    ui.add();
+    ui.current()->mirror = true;
+    for (int i = 0; i < effects.size(); i++) {
+      prefs->setValue("fx", i);
+      prefs->setValue("dance", i % 5);
+      if (ui.current()->grab().isNull())
+        return 3;
+    }
+    ui.remove(1);
+    ui.browse(true);
+    if (ui.cards.size() != 12 || ui.dancers.size() != 1)
+      return 4;
+    ui.gallery.hide();
+    ui.browse(false);
+    if (ui.cards.size() != cast.size())
+      return 5;
+    ui.gallery.hide();
+    qInfo() << cast.size()
+            << "skins, 12 effects, audio, galleries and overlays passed";
+    if (args.size() == 2)
+      return 0;
+    ui.meter.reset();
+    ui.output.setMuted(true);
+    ui.open(args.last());
+    QTimer::singleShot(2400, &ui, [&] {
+      qInfo() << "playback" << ui.player.position() << rhythm.level
+              << ui.plan.energy.size() << ui.plan.period
+              << ui.plan.decoder.errorString();
+      app.exit(ui.player.position() > 0 && rhythm.level > 0 ? 0 : 7);
+    });
+  } else {
+    ui.tray.show();
+    ui.show();
+    if (args.size() > 1 && QFile::exists(args.last()))
+      ui.open(args.last());
+#ifdef Q_OS_MACOS
+    else if (args.contains("--check-live") || setting("autoListen", 1))
+      ui.listen();
+    if (args.contains("--check-live")) {
+      QTimer::singleShot(5100, &ui, [&] {
+        auto d = ui.current();
+        bool stay = d->testAttribute(Qt::WA_MacAlwaysShowToolWindow);
+        qInfo() << "live" << ui.live << "signal" << rhythm.active << "beat"
+                << rhythm.beat << "visible" << d->isVisible() << "stay" << stay
+                << "focus" << app.applicationState();
+        app.exit(ui.live && rhythm.active && d->isVisible() && stay &&
+                         app.applicationState() != Qt::ApplicationActive
+                     ? 0
+                     : 9);
+      });
+    }
+#endif
+  }
+  return app.exec();
+}
