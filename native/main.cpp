@@ -1,10 +1,14 @@
-#include "art.h"
+#include "archive.h"
 #include "footwork.h"
 #include "plan.h"
 #include <QtNetwork>
 #include <iostream>
 #include <optional>
 QSettings *prefs;
+QString packDirectory() {
+  return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
+         "/InstalledPacks";
+}
 QElapsedTimer timer;
 Beat rhythm;
 int setting(QString k, int def = 0) { return prefs->value(k, def).toInt(); }
@@ -209,12 +213,16 @@ struct Overlay : QWidget {
       effect(p, rect(), setting("fx", 8), tint(),
              .29 + .06 * setting("radius", 1), rhythm);
       int dance = setting("dance");
-      if (dance != 4 && cast[skin].hasFootwork) {
+      if (dance == 5 && !cast[skin].armSteps)
+        dance = 3;
+      bool arms = dance >= 4 && cast[skin].armSteps;
+      if (arms || (dance != 4 && cast[skin].hasFootwork)) {
         Beat music = rhythm;
         if (dance == 1 && liveShuffleBeat)
           music = *liveShuffleBeat;
-        auto step = footwork(music, dance, cast[skin].extendedSteps,
-                             cast[skin].shuffleSteps);
+        auto step = arms ? armDance(music, dance)
+                         : footwork(music, dance, cast[skin].extendedSteps,
+                                    cast[skin].shuffleSteps);
         k = step.frame;
         flip ^= step.reverse;
         travel =
@@ -332,9 +340,15 @@ struct Studio : QWidget {
       target.addItem(d->role() + " · " + cast[d->skin].name);
     target.setCurrentIndex(idx);
     target.setVisible(dancers.size() > 1);
-    if (danceChoice)
+    if (danceChoice) {
+      auto *model = static_cast<QStandardItemModel *>(danceChoice->model());
+      bool available = cast[current()->skin].armSteps;
+      model->item(5)->setEnabled(available);
+      if (!available && danceChoice->currentIndex() == 5)
+        danceChoice->setCurrentIndex(3);
       danceChoice->setItemText(
           2, cast[current()->skin].hasFootwork ? "Jumpstyle" : "Jump");
+    }
     highlight();
     prefs->setValue("skin", dancers.first()->skin);
     prefs->setValue("mirror", int(dancers.first()->mirror));
@@ -418,9 +432,15 @@ struct Studio : QWidget {
     }
     player.stop();
     meter.reset();
-    live = beginTap([this](const float *d, int n, int ch, int r) {
+    Feed feed = [this](const float *d, int n, int ch, int r) {
       meter.feed(d, n, ch, r);
-    });
+    };
+#ifdef Q_OS_MACOS
+    live = beginTap(feed, prefs->value("sourceBundle").toString(),
+                    setting("excludeApp"));
+#else
+    live = beginTap(feed);
+#endif
     if (!live)
       stopTap();
     status.setText(live ? "Listening to system audio"
@@ -635,7 +655,45 @@ struct Studio : QWidget {
     });
     connect(&target, &QComboBox::activated, this,
             [this](int) { focus(current()->id); });
-    btn(r, "+ Pack", [this] {
+    auto *packButton = btn(r, "+ Pack", [] {});
+    auto *packs = new QMenu(packButton);
+    packButton->setMenu(packs);
+    packs->addAction("Import .bbpack…", this, [this] {
+      auto path = QFileDialog::getOpenFileName(
+          this, "Install character", {}, "BeatBuddy character (*.bbpack)");
+      if (path.isEmpty())
+        return;
+      if (!BuddyPack::install(path, packDirectory())) {
+        QMessageBox::warning(this, "Cannot install character",
+                             "Check the archive, write access and whether this "
+                             "character is already installed.");
+        return;
+      }
+      selectSkin(cast.last().name);
+      browse(false);
+    });
+    packs->addAction("Export selected character…", this, [this] {
+      auto skin = cast[current()->skin];
+      auto name = skin.name;
+      name.replace(QRegularExpression("[^a-zA-Z0-9 _()-]"), "_");
+      auto path = QFileDialog::getSaveFileName(
+          this, "Export character", name + ".bbpack",
+          "BeatBuddy character (*.bbpack)");
+      if (path.isEmpty())
+        return;
+      if (!path.endsWith(".bbpack", Qt::CaseInsensitive)) {
+        path += ".bbpack";
+        if (QFileInfo::exists(path) &&
+            QMessageBox::question(this, "Replace character archive?", path,
+                                  QMessageBox::Yes | QMessageBox::No,
+                                  QMessageBox::No) != QMessageBox::Yes)
+          return;
+      }
+      if (!BuddyPack::write(path, skin))
+        QMessageBox::warning(this, "Cannot export character",
+                             "Choose a writable destination.");
+    });
+    packs->addAction("Load existing folder…", this, [this] {
       auto dir = QFileDialog::getExistingDirectory(this);
       if (dir.isEmpty())
         return;
@@ -671,8 +729,9 @@ struct Studio : QWidget {
         d->configure();
     });
     section("DANCE & DISPLAY");
-    danceChoice = choice("dance", "Dance",
-                         {"Freestyle", "Shuffle", "Jump", "Groove", "Dab"});
+    danceChoice =
+        choice("dance", "Dance",
+               {"Freestyle", "Shuffle", "Jump", "Groove", "Dab", "Tecktonik"});
     choice("idle", "On silence", {"Hide", "Rest", "Wait"});
     QStringList sizes = {"Small", "Medium", "Large"};
     choice("size", "Display size", sizes);
@@ -727,6 +786,52 @@ struct Studio : QWidget {
     r = row();
     btn(r, "Listen / stop", [this] { listen(); });
 #ifdef Q_OS_MACOS
+    if (canFilterApps()) {
+      auto *source = btn(r, "Source", []{});
+      auto *sources = new QMenu(source);
+      source->setMenu(sources);
+      auto updateSource = [source] {
+        auto name = prefs->value("sourceApp").toString();
+        auto label = name.isEmpty()
+                         ? QString("All apps")
+                         : (setting("excludeApp") ? "Except " : "Only ") + name;
+        source->setText(
+            source->fontMetrics().elidedText(label, Qt::ElideRight, 72));
+        source->setToolTip("Live audio source · " + label);
+      };
+      updateSource();
+      connect(sources, &QMenu::aboutToShow, this,
+              [this, sources, updateSource] {
+                sources->clear();
+                auto option = [this, updateSource](QMenu *menu, QString id,
+                                                   QString name, bool exclude) {
+                  auto *a = menu->addAction(
+                      name, this, [this, id, name, exclude, updateSource] {
+                        bool restart = live;
+                        if (restart)
+                          listen();
+                        prefs->setValue("sourceBundle", id);
+                        prefs->setValue("sourceApp",
+                                        id.isEmpty() ? QString() : name);
+                        prefs->setValue("excludeApp", int(exclude));
+                        updateSource();
+                        if (restart)
+                          listen();
+                      });
+                  a->setCheckable(true);
+                  a->setChecked(prefs->value("sourceBundle").toString() == id &&
+                                bool(setting("excludeApp")) == exclude);
+                };
+                option(sources, {}, "All apps", false);
+                auto *only = sources->addMenu("Only");
+                auto *except = sources->addMenu("Exclude");
+                auto apps = runningApps();
+                for (auto it = apps.cbegin(); it != apps.cend(); ++it) {
+                  option(only, it.key(), it.value(), false);
+                  option(except, it.key(), it.value(), true);
+                }
+              });
+    }
     check(r, "autoListen", "On launch", 1);
     r = row();
 #endif
@@ -864,9 +969,38 @@ int main(int argc, char **argv) {
     loadPack(packs.filePath(d));
   for (auto dir : prefs->value("packs").toStringList())
     loadPack(dir);
-  if (cast.empty()) {
-    qCritical("No packs");
+  if (!test)
+    BuddyPack::restore(packDirectory());
+  if (test && args.contains("--pack")) {
+    int i = args.indexOf("--pack");
+    if (!BuddyPack::install(args.value(i + 1), tmp.filePath("input")))
+      return 34;
+    args.removeAt(i + 1);
+    args.removeAt(i);
+  }
+  if (test && cast.empty()) {
+#ifdef BEATBUDDY_NO_ART
+    // Exercise the empty distribution without installing any user data.
+    Skin sample;
+    sample.name = "Test";
+    QPixmap blank(16, 16);
+    blank.fill(Qt::transparent);
+    sample.frames.fill(blank, 31);
+    cast << sample;
+#else
     return 1;
+#endif
+  }
+  while (cast.empty()) {
+    auto source = QFileDialog::getOpenFileName(
+        nullptr, "Choose your first BeatBuddy character", {},
+        "BeatBuddy character (*.bbpack)");
+    if (source.isEmpty())
+      return 0;
+    if (!BuddyPack::install(source, packDirectory()))
+      QMessageBox::warning(
+          nullptr, "Cannot install character",
+          "Choose a valid .bbpack file and check your storage permissions.");
   }
   Studio ui;
   if (!test && args.contains("--skin"))
@@ -947,6 +1081,58 @@ int main(int argc, char **argv) {
     }
     if (used.size() != 48)
       return 19;
+    for (const auto &skin : cast) {
+      if (!skin.armSteps)
+        continue;
+      QSet<int> keys;
+      Beat sample;
+      sample.motion = Motion::Dance;
+      for (int bpm : {95, 135}) {
+        sample.bpm = bpm;
+        for (int i = 0; i < 128; i++) {
+          sample.songBeat = i / 8.;
+          for (int mode : {4, 5}) {
+            auto step = armDance(sample, mode);
+            if (step.frame < 95 || step.frame >= skin.frames.size())
+              return 29;
+            if (mode == 4 && i % 8 == 0 &&
+                (step.reverse ||
+                 step.frame != 95 + 4 * ((i / 8) % 2) + (bpm >= 125)))
+              return 30;
+            keys.insert(step.frame);
+          }
+        }
+      }
+      if (keys.size() != 16)
+        return 31;
+    }
+    auto sampleSkin = cast.last();
+    for (const auto &candidate : cast)
+      if (candidate.armSteps)
+        sampleSkin = candidate;
+    sampleSkin.name = "Round trip";
+    auto path = tmp.filePath("one.bbpack"),
+         installed = tmp.filePath("installed");
+    if (!BuddyPack::write(path, sampleSkin) ||
+        !BuddyPack::install(path, installed) ||
+        BuddyPack::install(path, installed))
+      return 32;
+    cast.removeLast();
+    QFile::remove(path);
+    QFile invalid(path);
+    if (!invalid.open(QIODevice::WriteOnly))
+      return 35;
+    invalid.write("BBP1");
+    invalid.close();
+    if (BuddyPack::install(path, installed))
+      return 36;
+    auto count = cast.size();
+    BuddyPack::restore(installed);
+    if (cast.size() != count + 1 ||
+        cast.last().frames.size() != sampleSkin.frames.size() ||
+        cast.last().name != sampleSkin.name)
+      return 33;
+    cast.removeLast();
     ShuffleClock clock;
     Beat jitter;
     for (int i = 0; i < 200; ++i) {

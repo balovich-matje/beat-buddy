@@ -2,7 +2,27 @@
 #import <CoreAudio/AudioHardwareTapping.h>
 #import <CoreAudio/CATapDescription.h>
 #import <CoreAudio/CoreAudio.h>
+#include <QMap>
+#include <QString>
 #include <functional>
+bool canFilterApps() {
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+  if (@available(macOS 26.0, *))
+    return true;
+#endif
+  return false;
+}
+QMap<QString, QString> runningApps() {
+  QMap<QString, QString> apps;
+  for (NSRunningApplication *app in NSWorkspace.sharedWorkspace
+           .runningApplications) {
+    if (app.activationPolicy == NSApplicationActivationPolicyRegular &&
+        app.bundleIdentifier.length && app.localizedName.length)
+      apps.insert(QString::fromNSString(app.bundleIdentifier),
+                  QString::fromNSString(app.localizedName));
+  }
+  return apps;
+}
 static AudioObjectID tap, device;
 static AudioDeviceIOProcID proc;
 void desktops(void *view, bool all) {
@@ -26,10 +46,23 @@ void stopTap() {
     tap = 0;
   }
 }
-bool beginTap(std::function<void(const float *, int, int, int)> send) {
+bool beginTap(std::function<void(const float *, int, int, int)> send,
+              const QString &bundle, bool exclude) {
   if (@available(macOS 14.2, *)) {
     CATapDescription *desc =
-        [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:@[]];
+        bundle.isEmpty() || exclude
+            ? [[CATapDescription alloc]
+                  initStereoGlobalTapButExcludeProcesses:@[]]
+            : [[CATapDescription alloc] initStereoMixdownOfProcesses:@[]];
+    if (!bundle.isEmpty()) {
+#if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
+      if (@available(macOS 26.0, *)) {
+        desc.bundleIDs = @[ bundle.toNSString() ];
+        desc.processRestoreEnabled = YES;
+      } else
+#endif
+        return false;
+    }
     desc.name = @"BeatBuddy";
     [desc setPrivate:YES];
     if (AudioHardwareCreateProcessTap(desc, &tap))

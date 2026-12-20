@@ -8,6 +8,7 @@ struct Skin {
   bool hasFootwork = false;
   bool extendedSteps = false;
   bool shuffleSteps = false;
+  bool armSteps = false;
 };
 QList<Skin> cast;
 bool loadPack(QString dir) {
@@ -74,14 +75,16 @@ bool loadPack(QString dir) {
     }
     if (value.toObject().contains("footwork")) {
       auto extra = value["footwork"].toArray();
-      if (extra.size() != 32 && extra.size() != 48 && extra.size() != 64)
+      if (extra.size() != 32 && extra.size() != 48 && extra.size() != 64 &&
+          extra.size() != 80)
         return false;
       for (auto path : extra)
         if (!load(path.toString()))
           return false;
       skin.hasFootwork = true;
       skin.extendedSteps = extra.size() >= 48;
-      skin.shuffleSteps = extra.size() == 64;
+      skin.shuffleSteps = extra.size() >= 64;
+      skin.armSteps = extra.size() == 80;
     }
     // The bundled Ultimate standing frame spans 360 of 512 pixels.
     if (value.toObject()["id"] == "ultimate" && skin.name == "Ultimate Bunny")

@@ -6,7 +6,9 @@
 #include <mutex>
 using Feed = std::function<void(const float *, int, int, int)>;
 #ifdef Q_OS_MACOS
-bool beginTap(Feed);
+bool beginTap(Feed, const QString &bundle = {}, bool exclude = false);
+bool canFilterApps();
+QMap<QString,QString> runningApps();
 void stopTap();
 void desktops(void *, bool);
 #elif defined(Q_OS_WIN)
@@ -109,6 +111,7 @@ struct Beat {
   Motion motion = Motion::Rest;
   std::array<double, 21> bars{};
   double beat = 0, level = 0;
+  double bpm = 0;
   double songBeat = 0; // Continuous across drop and quiet-mode overrides.
   bool active = false, drop = false;
 };
@@ -215,6 +218,7 @@ public:
       state.level = qMin(1., peak / qMax(.001, ref));
       state.beat = last < 0 ? clock / period : base + (clock - last) / period;
       state.songBeat = state.beat;
+      state.bpm = 60 / period;
       if (state.motion != Motion::Dance)
         state.beat = clock / .5;
       state.drop = clock - impact < period * 4 && state.motion == Motion::Dance;

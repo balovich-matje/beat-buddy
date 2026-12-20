@@ -37,6 +37,43 @@ struct Step {
   double slide, lift; // Fractions of the overlay height.
 };
 
+// Optional final sixteen keys: directional dabs followed by electro arms.
+inline Step armDance(const Beat &music, int dance) {
+  const double b = music.songBeat;
+  const int beat = int(b);
+  const double phase = b - beat;
+  const bool quiet = music.motion == Motion::Rest && !music.drop;
+  const double bounce = std::sin(phase * 3.14159265);
+  if (dance == 4) {
+    // Each side owns four drawings: contact, hair follow-through, dip, release.
+    int side = beat % 2;
+    int key = 0;
+    if (phase >= .78)
+      key = 3;
+    else if (!quiet && phase < .28 && music.bpm >= 125)
+      key = 1;
+    else if (!quiet && phase >= .42 && (music.drop || beat % 4 >= 2))
+      key = 2;
+    return {95 + side * 4 + key, false,
+            (quiet ? .009 : .023) * std::cos(b * 3.14159265),
+            (quiet ? .005 : .016) * bounce};
+  }
+  // Thread a wrist behind the head, unfold, then lock into right angles.
+  static constexpr int electro[][8] = {{0, 1, 2, 4, 5, 3, 6, 7},
+                                       {1, 0, 7, 2, 4, 5, 6, 3},
+                                       {6, 3, 1, 0, 2, 5, 4, 7},
+                                       {7, 1, 6, 3, 5, 4, 2, 0}};
+  static constexpr int rest[] = {0, 7, 1, 7};
+  int slot = int(b * 2) % 8;
+  int key = quiet ? rest[beat % 4] : electro[(beat / 4) % 4][slot];
+  return {103 + key, bool((beat / 4) % 2),
+          (quiet ? .01 : .04) * std::sin(b * 1.57079633),
+          (quiet        ? .005
+           : music.drop ? .028
+                        : .016) *
+              bounce};
+}
+
 // Sheet rows: running man, heel/toe, jumpstyle, turn. Negative cues mirror
 // a pose using -(index + 1), so even pose zero can face either way.
 inline Step footwork(const Beat &music, int dance, bool extended,

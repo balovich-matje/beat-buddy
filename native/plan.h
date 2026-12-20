@@ -118,6 +118,7 @@ struct Plan {
       live.beat = qMax(0., (t - offset) / period);
       // Keep sub-frame timing for glides instead of snapping to 10 ms bins.
       live.songBeat = qMax(0., (ms / 10. - offset) / period);
+      live.bpm = 6000 / period;
       live.motion = motion.value(t, Motion::Rest);
       live.drop = false;
       for (int hit : drops)
