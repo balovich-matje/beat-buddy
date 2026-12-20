@@ -1,0 +1,66 @@
+name: Desktop builds
+on:
+  workflow_dispatch:
+  push:
+    branches: ['codex/**']
+permissions:
+  contents: read
+jobs:
+  package:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      QT_QPA_PLATFORM: offscreen
+    steps:
+      - uses: actions/checkout@v4
+      - uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          modules: qtmultimedia
+          install-deps: 'false'
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y patchelf libgl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libpulse0 libegl1 libxkbcommon-dev libasound2t64
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBEATBUDDY_BUNDLE_ART=OFF
+      - run: cmake --build build --config Release --parallel 3
+      - run: ctest --test-dir build -C Release --output-on-failure
+      - name: Package Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory BeatBuddy
+          Copy-Item build/Release/BeatBuddy.exe BeatBuddy/
+          windeployqt --release --compiler-runtime --no-translations BeatBuddy/BeatBuddy.exe
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item README.md,LICENSE BeatBuddy/
+          $env:QT_QPA_PLATFORM='windows'
+          $env:PATH="$env:SystemRoot\System32;$env:SystemRoot"
+          $result = Start-Process ./BeatBuddy/BeatBuddy.exe -ArgumentList '--check' -Wait -PassThru
+          if ($result.ExitCode) { exit $result.ExitCode }
+          Compress-Archive BeatBuddy BeatBuddy-Windows-x64.zip
+      - name: Package Linux
+        if: runner.os == 'Linux'
+        run: |
+          mkdir -p BeatBuddy/{lib,plugins}
+          cp README.md LICENSE build/BeatBuddy BeatBuddy/
+          for plugin in platforms platformthemes multimedia imageformats tls networkinformation xcbglintegrations; do
+            if [ -d "$QT_ROOT_DIR/plugins/$plugin" ]; then cp -r "$QT_ROOT_DIR/plugins/$plugin" BeatBuddy/plugins/; fi
+          done
+          cp -a "$QT_ROOT_DIR"/lib/libQt6*.so.6* BeatBuddy/lib/
+          find "$QT_ROOT_DIR/lib" -maxdepth 1 -name 'lib*.so*' ! -name 'libQt*' -exec cp -a {} BeatBuddy/lib/ \;
+          printf '[Paths]\nPlugins=plugins\nLibraries=lib\n' > BeatBuddy/qt.conf
+          patchelf --set-rpath '$ORIGIN/lib' BeatBuddy/BeatBuddy
+          env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH BeatBuddy/BeatBuddy --check
+          tar czf BeatBuddy-Linux-x64.tar.gz BeatBuddy
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BeatBuddy-${{ runner.os }}
+          path: |
+            BeatBuddy-*.zip
+            BeatBuddy-*.tar.gz
+          if-no-files-found: error

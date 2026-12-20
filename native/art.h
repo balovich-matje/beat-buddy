@@ -86,9 +86,9 @@ bool loadPack(QString dir) {
       skin.shuffleSteps = extra.size() >= 64;
       skin.armSteps = extra.size() == 80;
     }
-    // The bundled Ultimate standing frame spans 360 of 512 pixels.
-    if (value.toObject()["id"] == "ultimate" && skin.name == "Ultimate Bunny")
-      skin.scale = 416. / 360;
+    skin.scale = value["scale"].toDouble(1.);
+    if (skin.scale < .5 || skin.scale > 1.5)
+      return false;
     add << skin;
   }
   cast += add;

@@ -295,7 +295,14 @@ struct Studio : QWidget {
   QMenu menu;
   QList<Overlay *> dancers;
   QComboBox target;
-  QComboBox *danceChoice = nullptr;
+  QStringList danceNames() {
+    const auto &skin = cast[current()->skin];
+    QStringList names{"Freestyle", "Shuffle",
+                      skin.hasFootwork ? "Jumpstyle" : "Jump", "Groove", "Dab"};
+    if (skin.armSteps)
+      names << "Tecktonik";
+    return names;
+  }
   QLabel status;
   QTimer frame;
   QElapsedTimer playbackClock;
@@ -327,7 +334,8 @@ struct Studio : QWidget {
   QWidget gallery;
   QTabBar tabs;
   QGridLayout grid;
-  bool fxGallery = false;
+  enum Page { Characters, Visualizer, Dances };
+  Page pageIndex = Characters;
   QList<QToolButton *> cards;
   Overlay *current() {
     return dancers.value(qMax(0, target.currentIndex()), dancers.first());
@@ -340,15 +348,10 @@ struct Studio : QWidget {
       target.addItem(d->role() + " · " + cast[d->skin].name);
     target.setCurrentIndex(idx);
     target.setVisible(dancers.size() > 1);
-    if (danceChoice) {
-      auto *model = static_cast<QStandardItemModel *>(danceChoice->model());
-      bool available = cast[current()->skin].armSteps;
-      model->item(5)->setEnabled(available);
-      if (!available && danceChoice->currentIndex() == 5)
-        danceChoice->setCurrentIndex(3);
-      danceChoice->setItemText(
-          2, cast[current()->skin].hasFootwork ? "Jumpstyle" : "Jump");
-    }
+    if (setting("dance") >= danceNames().size())
+      prefs->setValue("dance", 3);
+    if (pageIndex == Dances && gallery.isVisible())
+      browse(Dances);
     highlight();
     prefs->setValue("skin", dancers.first()->skin);
     prefs->setValue("mirror", int(dancers.first()->mirror));
@@ -447,7 +450,9 @@ struct Studio : QWidget {
                         : "Capture unavailable. Check output and permissions.");
   }
   void highlight() {
-    int selected = fxGallery ? setting("fx", 8) : current()->skin;
+    int selected = pageIndex == Dances       ? setting("dance")
+                   : pageIndex == Visualizer ? setting("fx", 8)
+                                             : current()->skin;
     for (auto *card : cards)
       card->setChecked(card->property("idx").toInt() == selected);
   }
@@ -457,21 +462,26 @@ struct Studio : QWidget {
     layout()->activate();
     adjustSize();
   }
-  void browse(bool fx) {
+  void browse(Page page) {
     QSignalBlocker block(tabs);
-    tabs.setCurrentIndex(fx ? 1 : 0);
-
-    fxGallery = fx;
+    tabs.setCurrentIndex(page);
+    pageIndex = page;
+    const auto dances = danceNames();
     cards.clear();
     while (auto *i = grid.takeAt(0)) {
       delete i->widget();
       delete i;
     }
 
-    for (int i = 0; i < (fx ? effects.size() : cast.size()); ++i) {
+    for (int i = 0; i < (page == Dances       ? dances.size()
+                         : page == Visualizer ? effects.size()
+                                              : cast.size());
+         ++i) {
       int row = i / 3, col = i % 3;
       auto *btn = new QToolButton;
-      btn->setText(fx ? effects[i] : cast[i].name);
+      btn->setText(page == Dances       ? dances[i]
+                   : page == Visualizer ? effects[i]
+                                        : cast[i].name);
       btn->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
       btn->setCheckable(true);
       btn->setFixedSize(128, 122);
@@ -480,8 +490,10 @@ struct Studio : QWidget {
       btn->setIconSize(QSize(90, 86));
       cards << btn;
       grid.addWidget(btn, row, col);
-      connect(btn, &QPushButton::clicked, this, [this, fx, i] {
-        if (fx)
+      connect(btn, &QPushButton::clicked, this, [this, page, i] {
+        if (page == Dances)
+          prefs->setValue("dance", i);
+        else if (page == Visualizer)
           prefs->setValue("fx", i);
         else
           selectSkin(cast[i].name);
@@ -514,6 +526,7 @@ struct Studio : QWidget {
     auto *header = new QHBoxLayout;
     tabs.addTab("Characters");
     tabs.addTab("Visualizer");
+    tabs.addTab("Dances");
     tabs.setExpanding(true);
     tabs.setDrawBase(false);
     header->addWidget(&tabs, 1);
@@ -541,7 +554,7 @@ struct Studio : QWidget {
     gallery.hide();
     connect(closePanel, &QToolButton::clicked, this, &Studio::collapse);
     connect(&tabs, &QTabBar::currentChanged, this, [this, scroll](int index) {
-      browse(index == 1);
+      browse(Page(index));
       scroll->verticalScrollBar()->setValue(0);
     });
     add();
@@ -584,13 +597,13 @@ struct Studio : QWidget {
       QPushButton#galleryToggle:checked { background-color: rgba(69,157,213,0.2); }
       QComboBox { padding-left: 10px; }
     )");
-    openGallery = new QPushButton("Characters && Visualizers");
+    openGallery = new QPushButton("Characters · Visualizers · Dances");
     openGallery->setObjectName("galleryToggle");
     openGallery->setCheckable(true);
     layout->addWidget(openGallery);
     connect(openGallery, &QPushButton::clicked, this, [this](bool on) {
       if (on)
-        browse(fxGallery);
+        browse(pageIndex);
       else
         collapse();
     });
@@ -670,7 +683,7 @@ struct Studio : QWidget {
         return;
       }
       selectSkin(cast.last().name);
-      browse(false);
+      browse(Characters);
     });
     packs->addAction("Export selected character…", this, [this] {
       auto skin = cast[current()->skin];
@@ -705,7 +718,7 @@ struct Studio : QWidget {
       dirs << dir;
       prefs->setValue("packs", dirs);
       selectSkin(cast.last().name);
-      browse(false);
+      browse(Characters);
     });
     r = row();
     btn(r, "+ Dancer", [this] { add(); });
@@ -728,10 +741,7 @@ struct Studio : QWidget {
       for (auto *d : dancers)
         d->configure();
     });
-    section("DANCE & DISPLAY");
-    danceChoice =
-        choice("dance", "Dance",
-               {"Freestyle", "Shuffle", "Jump", "Groove", "Dab", "Tecktonik"});
+    section("DISPLAY");
     choice("idle", "On silence", {"Hide", "Rest", "Wait"});
     QStringList sizes = {"Small", "Medium", "Large"};
     choice("size", "Display size", sizes);
@@ -870,7 +880,7 @@ struct Studio : QWidget {
           tag.remove(0, 1);
         status.setText(tag.isEmpty() ? "No release available"
                                      : ("Latest: " + tag));
-        if (QVersionNumber::fromString(tag) > QVersionNumber(0, 7, 0))
+        if (QVersionNumber::fromString(tag) > QVersionNumber(0, 8, 0))
           QDesktopServices::openUrl(QUrl(
               "https://github.com/balovich-matje/beat-buddy/releases/latest"));
         net->deleteLater();
@@ -923,7 +933,31 @@ struct Studio : QWidget {
       if (gallery.isVisible())
         for (auto *c : cards) {
           int i = c->property("idx").toInt();
-          if (fxGallery) {
+          if (pageIndex == Dances) {
+            auto &skin = cast[current()->skin];
+            Beat preview;
+            preview.beat = preview.songBeat = seconds() * 1.65;
+            preview.motion = Motion::Dance;
+            bool flip = false;
+            int key;
+            if ((i >= 4 && skin.armSteps) || (i < 4 && skin.hasFootwork)) {
+              Step step = i >= 4 ? armDance(preview, i)
+                                 : footwork(preview, i, skin.extendedSteps,
+                                            skin.shuffleSteps);
+              key = step.frame;
+              flip = step.reverse;
+            } else
+              key = pose(preview.beat, i, flip, false, Motion::Dance);
+            if (c->property("key").isValid() &&
+                c->property("key").toInt() == (flip ? -key - 1 : key))
+              continue;
+            c->setProperty("key", flip ? -key - 1 : key);
+            auto icon = skin.frames[key].scaled(172, 172, Qt::KeepAspectRatio,
+                                                Qt::SmoothTransformation);
+            if (flip)
+              icon = icon.transformed(QTransform().scale(-1, 1));
+            c->setIcon(icon);
+          } else if (pageIndex == Visualizer) {
             QPixmap img(90, 86);
             img.fill(QColor("#191827"));
             QPainter p(&img);
@@ -1005,8 +1039,12 @@ int main(int argc, char **argv) {
   Studio ui;
   if (!test && args.contains("--skin"))
     ui.selectSkin(args.value(args.indexOf("--skin") + 1));
-  if (!test && args.contains("--dance"))
-    ui.danceChoice->setCurrentText(args.value(args.indexOf("--dance") + 1));
+  if (!test && args.contains("--dance")) {
+    int index =
+        ui.danceNames().indexOf(args.value(args.indexOf("--dance") + 1));
+    if (index >= 0)
+      prefs->setValue("dance", index);
+  }
   if (test) {
     for (auto motion : {Motion::Rest, Motion::Sway, Motion::Dance}) {
       for (bool impact : {false, true}) {
@@ -1048,7 +1086,7 @@ int main(int argc, char **argv) {
       if (!cast[i].hasFootwork)
         continue;
       ui.selectSkin(cast[i].name);
-      if (ui.danceChoice->itemText(2) != "Jumpstyle")
+      if (ui.danceNames().at(2) != "Jumpstyle")
         return 11;
       for (int dance = 0; dance < 4; ++dance) {
         prefs->setValue("dance", dance);
@@ -1185,7 +1223,7 @@ int main(int argc, char **argv) {
         !buddy->acceptDrops())
       return 24;
     int compact = ui.width();
-    ui.browse(true);
+    ui.browse(Studio::Visualizer);
     if (ui.cards.size() != 12 || ui.dancers.size() != 1)
       return 4;
     if (ui.width() <= compact)
@@ -1193,6 +1231,12 @@ int main(int argc, char **argv) {
     ui.cards.first()->click();
     if (setting("fx") != 0)
       return 14;
+    ui.tabs.setCurrentIndex(Studio::Dances);
+    if (ui.cards.size() != ui.danceNames().size())
+      return 37;
+    ui.cards.at(4)->click();
+    if (setting("dance") != 4 || !ui.cards.at(4)->isChecked())
+      return 38;
     ui.tabs.setCurrentIndex(0);
     if (ui.cards.size() != cast.size())
       return 5;
@@ -1207,7 +1251,7 @@ int main(int argc, char **argv) {
     for (auto &skin : cast)
       if (skin.hasFootwork) {
         ui.selectSkin(skin.name);
-        ui.danceChoice->setCurrentIndex(1);
+        prefs->setValue("dance", 1);
         break;
       }
     ui.meter.reset();

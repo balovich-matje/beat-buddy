@@ -1,1 +1,3 @@
-The MIT license applies to the software, not the artwork, character designs, names or marks. The bundled Bunny, Ultimate Bunny and 2B sprites are private testing assets; no third-party rights are granted. Keep this repository private. Do not publish these assets or its history. Use a fresh export containing only cleared material for public distribution. Document the source and permissions of any contributed art in its pack directory.
+# Assets
+
+The source distribution and release builds are character-free. Keep user artwork, reference recordings, exported packs and music local. The software license does not grant any rights to third-party characters or artwork. Only distribute material you have rights to share.

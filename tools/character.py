@@ -6,7 +6,7 @@ a=argparse.ArgumentParser();a.add_argument('action',choices=['prepare','build','
 if not re.fullmatch('[a-z][a-z0-9-]{0,39}',args.slug):a.error('use a short lowercase slug')
 work=root/'.build/art'/args.slug;work.mkdir(parents=True,exist_ok=True)
 out=root/'Characters'/args.slug
-poses=json.loads((root/'Artwork/Atlas/pack.json').read_text())['poses']
+poses=json.loads((root/'Template/pack.json').read_text())['poses']
 ids=[p['id'] for p in poses];assert len(ids)==28
 names=[f'pose{i}.png' for i in range(28)]+['poseDab.png','poseEase.png','poseCenter.png']
 shots=['neutral standing','step','running','back view','tuck jump','landing','relaxed','nod','heel out','cross step','glide','knee up','plant foot','long stride','dash','crouch for jump','takeoff','descending','lean','point up','hands up','fold arms','pivot','profile','twirl','star leap','low crouch','cheer','dab pointing screen right','bend both elbows leaning right','symmetric front stance fists at chest','relaxed alternate']

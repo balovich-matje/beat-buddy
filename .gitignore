@@ -12,3 +12,11 @@ Artwork/
 .hermes-tests/
 out/
 __pycache__/
+/.cache/
+/compile_commands.json
+/build/
+/Characters/*
+!/Characters/README.md
+/dance-references/
+/test-recordings/
+*.bbpack
