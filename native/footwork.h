@@ -9,7 +9,8 @@ struct Step {
 
 // Sheet rows: running man, heel/toe, jumpstyle, turn. Negative cues mirror
 // a pose using -(index + 1), so even pose zero can face either way.
-inline Step footwork(const Beat &music, int dance, bool extended) {
+inline Step footwork(const Beat &music, int dance, bool extended,
+                     bool shuffleSteps = false) {
   const double b = music.songBeat;
   const int beat = int(b);
   const double phase = b - beat;
@@ -54,7 +55,24 @@ inline Step footwork(const Beat &music, int dance, bool extended) {
                                   -43, -44, -41, -32, -11, -4,  -12, -29,
                                   -37, -35, 36,  34,  -38, -36, 37,  31};
   const bool freestyleKick = dance == 0 && (beat / 4) % 4 == 2;
-  if (dance == 3 || (dance == 0 && (beat / 4) % 4 == 3)) {
+  if (dance == 1 && shuffleSteps) {
+    // Two beats per row. Keep the same accents through live Sway/Dance
+    // changes so a softer kick cannot restart or halve the choreography.
+    static constexpr int shuffle[][8] = {
+        {0, 1, 2, 3, 48, 49, 50, 51},   // running man into salute
+        {56, 57, 58, 57, 59, 1, 9, 3},  // heel dig and backward curl
+        {52, 53, 54, 6, 55, 7, 5, 4},   // reach, cross, open
+        {60, 61, 62, 63, 7, 6, 54, 55}, // head touch to arm sweep
+        {56, 57, 58, 51, 0, 1, 50, 3},  {48, 49, 2, 3, 59, 57, 58, 51},
+        {55, 53, 61, 60, 63, 62, 6, 4}, {12, 13, 14, 24, 25, 26, -28, -14}};
+    static constexpr int soft[] = {5, 4, 6, 7, 60, 61, 6, 4,
+                                   7, 6, 5, 4, 55, 53, 6, 4};
+    cue = quiet ? soft[beat % 16] : shuffle[(beat / 2) % 8][tick % 8];
+    // Face into each glide. Reverse the next cycle's gestures as well.
+    if (((beat + 2) / 4 + beat / 16) % 2)
+      cue = -cue - 1;
+    lift = (quiet ? .005 : music.drop ? .036 : strong ? .024 : .014) * pulse;
+  } else if (dance == 3 || (dance == 0 && (beat / 4) % 4 == 3)) {
     const auto &moves =
         extended && (music.drop || (beat / 8) % 2) ? pop : groove;
     cue = quiet ? 16 + beat % 2 : moves[int(b * 2) % (strong ? 16 : 8)];

@@ -207,7 +207,8 @@ struct Overlay : QWidget {
              .29 + .06 * setting("radius", 1), rhythm);
       int dance = setting("dance");
       if (dance != 4 && cast[skin].hasFootwork) {
-        auto step = footwork(rhythm, dance, cast[skin].extendedSteps);
+        auto step = footwork(rhythm, dance, cast[skin].extendedSteps,
+                             cast[skin].shuffleSteps);
         k = step.frame;
         flip ^= step.reverse;
         travel =
@@ -908,7 +909,8 @@ int main(int argc, char **argv) {
                           : j < 32 ? Motion::Sway
                                    : Motion::Dance;
           rhythm.drop = j >= 112;
-          auto step = footwork(rhythm, dance, cast[i].extendedSteps);
+          auto step = footwork(rhythm, dance, cast[i].extendedSteps,
+                               cast[i].shuffleSteps);
           if (step.frame < 31 || step.frame >= cast[i].frames.size() ||
               std::abs(step.slide) > .13 || ui.current()->grab().isNull())
             return 12;
@@ -930,6 +932,21 @@ int main(int argc, char **argv) {
     }
     if (used.size() != 48)
       return 19;
+    for (auto motion : {Motion::Sway, Motion::Dance}) {
+      QSet<int> shuffleFrames;
+      Beat sample;
+      sample.motion = motion;
+      for (int i = 0; i < 64; ++i) {
+        sample.songBeat = i / 4.;
+        auto step = footwork(sample, 1, true, true);
+        if (step.frame < 31 || step.frame >= 95)
+          return 25;
+        shuffleFrames.insert(step.frame);
+      }
+      for (int i = 79; i < 95; ++i)
+        if (!shuffleFrames.contains(i))
+          return 26;
+    }
     auto *toggle = ui.findChild<QPushButton *>("lockPosition");
     auto *buddy = ui.current();
     buddy->show();
