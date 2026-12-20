@@ -37,7 +37,7 @@ struct Step {
   double slide, lift; // Fractions of the overlay height.
 };
 
-// Optional final sixteen keys: directional dabs followed by electro arms.
+// Optional upper-body routines share the continuous song clock.
 inline Step armDance(const Beat &music, int dance) {
   const double b = music.songBeat;
   const int beat = int(b);
@@ -58,11 +58,28 @@ inline Step armDance(const Beat &music, int dance) {
             (quiet ? .009 : .023) * std::cos(b * 3.14159265),
             (quiet ? .005 : .016) * bounce};
   }
-  // Thread a wrist behind the head, unfold, then lock into right angles.
+  if (dance == 6) {
+    // Industrial: alternate planted sweeps and punches with a full turn
+    // and an overhead wind-up. Land heavy accents on whole beats.
+    static constexpr int industrial[][8] = {
+        {0, 1, 2, 4, 5, 4, 7, 1},      {3, 0, 8, 4, 5, 6, 7, 0},
+        {12, 13, 3, 8, 9, 10, 11, 12}, {13, 14, 15, 0, 3, 1, 2, 4},
+        {5, 4, 9, 6, 7, 8, 3, 1},      {2, 1, 12, 13, 15, 0, 7, 4},
+        {5, 8, 9, 10, 11, 14, 15, 0},  {3, 12, 13, 14, 15, 8, 2, 1}};
+    static constexpr int guard[] = {0, 4, 1, 0, 8, 1, 4, 0};
+    int key =
+        quiet ? guard[beat % 8] : industrial[(beat / 4) % 8][int(b * 2) % 8];
+    bool reverse = (beat / 4) % 2;
+    // Stay grounded through the blows and transfer weight into the next step.
+    double travel = (quiet ? .008 : .025) * std::sin(b * 1.57079633);
+    double lift = quiet ? .004 : music.drop ? .028 : .014;
+    return {111 + key, reverse, travel, lift * bounce * bounce};
+  }
+  // Keep the angular lock (6) as a single accent per sixteen beats.
   static constexpr int electro[][8] = {{0, 1, 2, 4, 5, 3, 6, 7},
-                                       {1, 0, 7, 2, 4, 5, 6, 3},
-                                       {6, 3, 1, 0, 2, 5, 4, 7},
-                                       {7, 1, 6, 3, 5, 4, 2, 0}};
+                                       {1, 0, 7, 2, 4, 5, 1, 3},
+                                       {5, 3, 1, 0, 2, 5, 4, 7},
+                                       {7, 1, 0, 3, 5, 4, 2, 0}};
   static constexpr int rest[] = {0, 7, 1, 7};
   int slot = int(b * 2) % 8;
   int key = quiet ? rest[beat % 4] : electro[(beat / 4) % 4][slot];

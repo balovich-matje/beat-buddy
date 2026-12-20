@@ -6,7 +6,7 @@ Build in a fresh directory. The default build contains no character assets. Use 
 
 ## Optional footwork
 
-A skin may add a `footwork` array of 32, 48, 64 or 80 relative transparent PNG paths alongside `frames`. Use the same scale and foot line as the base poses. The first 16 provide running man, heel/toe, kicks and turn poses in groups of four. The next 16 provide eight groove poses, four turn views and four back-kick transitions. The extended set adds 16 Jumpstyle frames in four groups of four for crossover kicks, heel taps, scissors and turning kicks. See `footwork.h` for sequence order and mirroring. The extra frames enable Jumpstyle in place of Jump for that skin. Dab keeps its own sequence. Skins without the array retain the original routines.
+A skin may add a `footwork` array of 32, 48, 64, 80 or 96 relative transparent PNG paths alongside `frames`. Use the same scale and foot line as the base poses. The first 16 provide running man, heel/toe, kicks and turn poses in groups of four. The next 16 provide eight groove poses, four turn views and four back-kick transitions. The extended set adds 16 Jumpstyle frames in four groups of four for crossover kicks, heel taps, scissors and turning kicks. See `footwork.h` for sequence order and mirroring. The extra frames enable Jumpstyle in place of Jump for that skin. Dab keeps its own sequence. Skins without the array retain the original routines.
 
 Launch with `--skin "Name" --dance Shuffle` to select the dancer and routine. Open Characters · Visualizers · Dances to expand the settings window. Select cards to preview changes and use × to collapse the panel.
 
@@ -14,7 +14,7 @@ Launch with `--skin "Name" --dance Shuffle` to select the dancer and routine. Op
 
 Use **+ Pack → Export selected character** to save a single .bbpack. On another device with this native version, use **+ Pack → Import .bbpack**. The app stores a validated copy in its application data directory. The source file can then be moved. Duplicate names are rejected. **Load existing folder** continues to link a pack.json directory in place.
 
-The BBP1 container stores a UTF-8 name, display scale and ordered PNG frames. No source folders, scripts, audio, credentials or other skins are included. Pack files contain the rendered assets at runtime resolution. Keep original sources for editing. The 64-entry footwork extension adds shuffle. The 80-entry variant adds eight directional Dab drawings followed by eight Tecktonik drawings. See archive.h and footwork.h for ordering.
+The BBP1 container stores a UTF-8 name, display scale and ordered PNG frames. No source folders, scripts, audio, credentials or other skins are included. Pack files contain the rendered assets at runtime resolution. Keep original sources for editing. The 64-entry footwork extension adds shuffle. The 80-entry variant adds eight directional Dab drawings followed by eight Tecktonik drawings. The 96-entry variant adds sixteen Industrial poses for guards, strikes, turns and overhead accents. It requires a build with Industrial support. See archive.h and footwork.h for ordering.
 
 For a character-free build, configure a **fresh build directory** with `-DBEATBUDDY_BUNDLE_ART=OFF`. Never reuse a bundle with previously copied resources. On first launch without any installed packs, choose a .bbpack. To run the import smoke test without changing your installed characters, use `BeatBuddy --check --pack /path/to/file.bbpack`.
 

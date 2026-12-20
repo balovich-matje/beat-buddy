@@ -41,7 +41,7 @@ inline bool read(const QString &path, Skin &skin) {
   in >> magic >> count >> next.scale;
   if (magic != 0x42425031 ||
       (count != 31 && count != 63 && count != 79 && count != 95 &&
-       count != 111) ||
+       count != 111 && count != 127) ||
       !(next.scale >= .5 && next.scale <= 1.5))
     return false;
   auto block = [&](quint32 limit) {
@@ -76,7 +76,8 @@ inline bool read(const QString &path, Skin &skin) {
   next.hasFootwork = count >= 63;
   next.extendedSteps = count >= 79;
   next.shuffleSteps = count >= 95;
-  next.armSteps = count == 111;
+  next.armSteps = count >= 111;
+  next.industrialSteps = count == 127;
   skin = std::move(next);
   return true;
 }

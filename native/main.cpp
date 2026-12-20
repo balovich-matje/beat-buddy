@@ -213,7 +213,8 @@ struct Overlay : QWidget {
       effect(p, rect(), setting("fx", 8), tint(),
              .29 + .06 * setting("radius", 1), rhythm);
       int dance = setting("dance");
-      if (dance == 5 && !cast[skin].armSteps)
+      if ((dance == 5 && !cast[skin].armSteps) ||
+          (dance == 6 && !cast[skin].industrialSteps))
         dance = 3;
       bool arms = dance >= 4 && cast[skin].armSteps;
       if (arms || (dance != 4 && cast[skin].hasFootwork)) {
@@ -302,6 +303,8 @@ struct Studio : QWidget {
                       skin.hasFootwork ? "Jumpstyle" : "Jump", "Groove", "Dab"};
     if (skin.armSteps)
       names << "Tecktonik";
+    if (skin.industrialSteps)
+      names << "Industrial";
     return names;
   }
   QLabel status;
@@ -1125,30 +1128,48 @@ int main(int argc, char **argv) {
     }
     if (used.size() != 48)
       return 19;
+    {
+      Beat test;
+      test.motion = Motion::Dance;
+      int locks = 0;
+      QSet<int> industrial;
+      for (int i = 0; i < 64; ++i) {
+        test.songBeat = i * .5;
+        locks += armDance(test, 5).frame == 109;
+        auto step = armDance(test, 6);
+        if (step.frame < 111 || step.frame >= 127)
+          return 39;
+        industrial.insert(step.frame);
+      }
+      if (locks != 2 || industrial.size() != 16)
+        return 40;
+    }
     for (const auto &skin : cast) {
       if (!skin.armSteps)
         continue;
       QSet<int> keys;
       Beat sample;
       sample.motion = Motion::Dance;
-      for (auto [bpm, flick] : {std::pair{95., false}, {119.9, false},
-                                {120., true}, {124.81, true}, {137., true}}) {
+      for (auto [bpm, flick] : {std::pair{95., false},
+                                {119.9, false},
+                                {120., true},
+                                {124.81, true},
+                                {137., true}}) {
         sample.bpm = bpm;
         for (int i = 0; i < 128; i++) {
           sample.songBeat = i / 8.;
-          for (int mode : {4, 5}) {
+          for (int mode = 4; mode <= (skin.industrialSteps ? 6 : 5); ++mode) {
             auto step = armDance(sample, mode);
             if (step.frame < 95 || step.frame >= skin.frames.size())
               return 29;
             if (mode == 4 && i % 8 == 0 &&
-                (step.reverse ||
-                 step.frame != 95 + 4 * ((i / 8) % 2) + flick))
+                (step.reverse || step.frame != 95 + 4 * ((i / 8) % 2) + flick))
               return 30;
             keys.insert(step.frame);
           }
         }
       }
-      if (keys.size() != 16)
+      if (keys.size() != (skin.industrialSteps ? 32 : 16))
         return 31;
     }
     auto sampleSkin = cast.last();
@@ -1175,6 +1196,7 @@ int main(int argc, char **argv) {
     BuddyPack::restore(installed);
     if (cast.size() != count + 1 ||
         cast.last().frames.size() != sampleSkin.frames.size() ||
+        cast.last().industrialSteps != sampleSkin.industrialSteps ||
         cast.last().name != sampleSkin.name)
       return 33;
     cast.removeLast();
