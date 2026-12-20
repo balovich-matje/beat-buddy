@@ -1,6 +1,36 @@
 #pragma once
 #include "audio.h"
 
+// Live onsets can revise the estimated beat in either direction. Follow
+// those corrections gradually, without replaying a step or skipping ahead.
+struct ShuffleClock {
+  double last = -1, phase = 0, rate = 1.65, previous = 0;
+  Motion motion = Motion::Rest;
+  Beat advance(Beat music, double now) {
+    const double beat = music.songBeat;
+    const int halfBeat = int(phase * 2);
+    double dt = now - last;
+    if (last < 0 || dt > .3 || beat < previous - 2) {
+      phase = beat;
+      motion = music.motion;
+      rate = 1.65;
+    } else if (dt > 0) {
+      double speed = qBound(0., (beat - previous) / dt, 3.);
+      rate += (speed - rate) * (1 - std::exp(-dt * 2));
+      double correction = 2 * (beat - phase - rate * dt);
+      phase += dt * qBound(.9, rate + correction, 2.15);
+    }
+    previous = beat;
+    last = now;
+    // A short dip in the signal must not swap in a rest pose mid-step.
+    if (int(phase * 2) != halfBeat)
+      motion = music.motion;
+    music.motion = motion;
+    music.songBeat = phase;
+    return music;
+  }
+};
+
 struct Step {
   int frame;
   bool reverse;
@@ -56,8 +86,8 @@ inline Step footwork(const Beat &music, int dance, bool extended,
                                   -37, -35, 36,  34,  -38, -36, 37,  31};
   const bool freestyleKick = dance == 0 && (beat / 4) % 4 == 2;
   if (dance == 1 && shuffleSteps) {
-    // Two beats per row. Keep the same accents through live Sway/Dance
-    // changes so a softer kick cannot restart or halve the choreography.
+    // Four beats per row. Hold gestures through the quarter beat while
+    // slide and lift continue at display cadence.
     static constexpr int shuffle[][8] = {
         {0, 1, 2, 3, 48, 49, 50, 51},   // running man into salute
         {56, 57, 58, 57, 59, 1, 9, 3},  // heel dig and backward curl
@@ -67,9 +97,9 @@ inline Step footwork(const Beat &music, int dance, bool extended,
         {55, 53, 61, 60, 63, 62, 6, 4}, {12, 13, 14, 24, 25, 26, -28, -14}};
     static constexpr int soft[] = {5, 4, 6, 7, 60, 61, 6, 4,
                                    7, 6, 5, 4, 55, 53, 6, 4};
-    cue = quiet ? soft[beat % 16] : shuffle[(beat / 2) % 8][tick % 8];
+    cue = quiet ? soft[beat % 16] : shuffle[(beat / 4) % 8][(tick / 2) % 8];
     // Face into each glide. Reverse the next cycle's gestures as well.
-    if (((beat + 2) / 4 + beat / 16) % 2)
+    if (((beat + 2) / 4 + beat / 32) % 2)
       cue = -cue - 1;
     lift = (quiet ? .005 : music.drop ? .036 : strong ? .024 : .014) * pulse;
   } else if (dance == 3 || (dance == 0 && (beat / 4) % 4 == 3)) {

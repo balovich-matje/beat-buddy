@@ -3,6 +3,7 @@
 #include "plan.h"
 #include <QtNetwork>
 #include <iostream>
+#include <optional>
 QSettings *prefs;
 QElapsedTimer timer;
 Beat rhythm;
@@ -68,6 +69,8 @@ struct LockHint : QWidget {
 
 struct Overlay : QWidget {
   LockHint hint{this};
+  ShuffleClock shuffleClock;
+  std::optional<Beat> liveShuffleBeat;
   bool locked = false;
   double dwell = -1;
   void reminder(QPoint cursor, double now) {
@@ -207,7 +210,10 @@ struct Overlay : QWidget {
              .29 + .06 * setting("radius", 1), rhythm);
       int dance = setting("dance");
       if (dance != 4 && cast[skin].hasFootwork) {
-        auto step = footwork(rhythm, dance, cast[skin].extendedSteps,
+        Beat music = rhythm;
+        if (dance == 1 && liveShuffleBeat)
+          music = *liveShuffleBeat;
+        auto step = footwork(music, dance, cast[skin].extendedSteps,
                              cast[skin].shuffleSteps);
         k = step.frame;
         flip ^= step.reverse;
@@ -796,8 +802,17 @@ struct Studio : QWidget {
       int interval = rhythm.active ? (dancers.size() > 4 ? 33 : 16) : 100;
       if (frame.interval() != interval)
         frame.setInterval(interval);
-      for (auto *d : dancers)
+      const double now = seconds();
+      const bool liveShuffle = live && rhythm.active && setting("dance") == 1;
+      for (auto *d : dancers) {
+        if (liveShuffle && cast[d->skin].shuffleSteps)
+          d->liveShuffleBeat = d->shuffleClock.advance(rhythm, now);
+        else {
+          d->liveShuffleBeat.reset();
+          d->shuffleClock = {};
+        }
         d->tick();
+      }
       int sample = int(seconds() * 3) % 6;
       static int poses[] = {0, 1, 8, 9, 11, 3};
       if (gallery.isVisible())
@@ -932,15 +947,29 @@ int main(int argc, char **argv) {
     }
     if (used.size() != 48)
       return 19;
+    ShuffleClock clock;
+    Beat jitter;
+    for (int i = 0; i < 200; ++i) {
+      jitter.songBeat = i * .025 + (i % 20 == 5 ? .42 : 0);
+      double previous = clock.phase;
+      double progress = clock.advance(jitter, i * .016).songBeat - previous;
+      if (progress < 0 || progress > .035)
+        return 28;
+    }
     for (auto motion : {Motion::Sway, Motion::Dance}) {
       QSet<int> shuffleFrames;
       Beat sample;
       sample.motion = motion;
-      for (int i = 0; i < 64; ++i) {
+      Step prior{};
+      for (int i = 0; i < 128; ++i) {
         sample.songBeat = i / 4.;
         auto step = footwork(sample, 1, true, true);
         if (step.frame < 31 || step.frame >= 95)
           return 25;
+        if (i % 2 &&
+            (step.frame != prior.frame || step.reverse != prior.reverse))
+          return 27;
+        prior = step;
         shuffleFrames.insert(step.frame);
       }
       for (int i = 79; i < 95; ++i)
