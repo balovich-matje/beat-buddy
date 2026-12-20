@@ -15,7 +15,76 @@ QColor tint() {
                    1.)
              : QColor(prefs->value("color", "#48ddff").toString());
 }
+struct LockHint : QWidget {
+  bool above = true;
+  int tip = 0;
+  LockHint(QWidget *owner)
+      : QWidget(owner, Qt::Tool | Qt::FramelessWindowHint |
+                           Qt::WindowDoesNotAcceptFocus |
+                           Qt::WindowTransparentForInput |
+                           Qt::WindowStaysOnTopHint) {
+    setAttribute(Qt::WA_TranslucentBackground);
+    setAttribute(Qt::WA_ShowWithoutActivating);
+    setAttribute(Qt::WA_TransparentForMouseEvents);
+#ifdef Q_OS_MACOS
+    setAttribute(Qt::WA_MacAlwaysShowToolWindow);
+#endif
+    setFixedSize(286, 82);
+  }
+  void showAt(QRect target, QRect bounds) {
+    above = target.top() - height() >= bounds.top();
+    int x = qBound(bounds.left(), target.center().x() - width() / 2,
+                   bounds.right() - width() + 1);
+    tip = qBound(16, target.center().x() - x, width() - 16);
+    move(x, above ? target.top() - height() : target.bottom() + 1);
+    show();
+    update();
+  }
+  void paintEvent(QPaintEvent *) override {
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing);
+    p.setPen(Qt::NoPen);
+    p.setBrush(QColor(32, 35, 44, 248));
+    auto box = rect().adjusted(0, above ? 0 : 9, 0, above ? -9 : 0);
+    p.drawRoundedRect(box, 12, 12);
+    int y = above ? box.bottom() - 1 : box.top() + 1;
+    p.drawPolygon(
+        QPolygon{{tip - 9, y}, {tip, above ? height() : 0}, {tip + 9, y}});
+    p.setPen(QColor("#60b8ef"));
+    p.drawText(box.adjusted(0, 7, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
+               "Interactions disabled");
+    p.setPen(Qt::white);
+#ifdef Q_OS_MACOS
+    const auto location = "menu bar";
+#else
+    const auto location = "system tray";
+#endif
+    p.drawText(
+        box.adjusted(6, 24, -6, -3), Qt::AlignCenter | Qt::TextWordWrap,
+        QString("Open Options from the BeatBuddy icon in the %1 to unlock.")
+            .arg(location));
+  }
+};
+
 struct Overlay : QWidget {
+  LockHint hint{this};
+  bool locked = false;
+  double dwell = -1;
+  void reminder(QPoint cursor, double now) {
+    QRect area = geometry().adjusted(width() / 4, height() / 8, -width() / 4,
+                                     -height() / 10);
+    if (!locked || !isVisible() || !area.contains(cursor)) {
+      dwell = -1;
+      hint.hide();
+      return;
+    }
+    if (dwell < 0)
+      dwell = now;
+    if (now - dwell >= 8)
+      hint.hide();
+    else if (now - dwell >= 2 && !hint.isVisible())
+      hint.showAt(geometry(), screen()->availableGeometry());
+  }
   int id, skin = 0;
   bool mirror = false, hover = false, drag = false;
   double flash = 0, nap = 0;
@@ -48,16 +117,28 @@ struct Overlay : QWidget {
     flash = seconds() + 1.25;
   }
   void configure() {
+    auto at = pos();
+    bool shown = isVisible();
+    locked = setting("locked");
+    hint.hide();
+    dwell = -1;
+    hover = drag = false;
+    if (locked)
+      flash = 0;
+    setAcceptDrops(!locked);
+    setWindowFlag(Qt::WindowTransparentForInput, locked);
     int h = 144 + 72 * setting("size");
     setFixedSize(h * 7 / 6, h);
     setWindowFlag(Qt::WindowStaysOnTopHint, setting("top", 1));
-    place(pos(), screen());
+    place(at, screen());
+    if (shown)
+      show();
 #ifdef Q_OS_MACOS
     desktops((void *)winId(), setting("spaces", 1));
 #endif
   }
   void enterEvent(QEnterEvent *) override {
-    hover = true;
+    hover = !locked;
     update();
   }
   void leaveEvent(QEvent *) override {
@@ -65,6 +146,8 @@ struct Overlay : QWidget {
     update();
   }
   void mousePressEvent(QMouseEvent *e) override {
+    if (locked)
+      return;
     if (e->position().y() < 25) {
       if (e->position().x() < width() / 3)
         remove(id);
@@ -98,6 +181,8 @@ struct Overlay : QWidget {
                                           flash > seconds() || drag);
     if (visible != isVisible())
       setVisible(visible);
+    if (locked)
+      reminder(QCursor::pos(), seconds());
     if (!rhythm.active) {
       if (!nap)
         nap = seconds() + QRandomGenerator::global()->bounded(8, 15);
@@ -174,7 +259,7 @@ struct Overlay : QWidget {
       p.setPen(QPen(Qt::cyan, 3));
       p.drawRoundedRect(rect().adjusted(2, 2, -2, -2), 12, 12);
     }
-    if (hover || now < flash) {
+    if (!locked && (hover || now < flash)) {
       p.setPen(Qt::NoPen);
       p.setBrush(QColor(20, 22, 36, 220));
       p.drawRoundedRect(0, 0, width(), 25, 8, 8);
@@ -536,7 +621,7 @@ struct Studio : QWidget {
     };
     layout->addWidget(&target);
     auto *r = row();
-    btn(r, "Center", [this] { current()->center(); });
+    auto *centerButton = btn(r, "Center", [this] { current()->center(); });
     btn(r, "Mirror", [this] {
       current()->mirror = !current()->mirror;
       refresh(target.currentIndex());
@@ -565,6 +650,18 @@ struct Studio : QWidget {
       else
         while (dancers.size() > 1)
           remove(dancers.last()->id);
+    });
+    auto *lock = new QPushButton("Lock position and pass clicks through");
+    lock->setObjectName("lockPosition");
+    lock->setCheckable(true);
+    lock->setChecked(setting("locked"));
+    centerButton->setDisabled(lock->isChecked());
+    layout->addWidget(lock);
+    connect(lock, &QPushButton::toggled, this, [this, centerButton](bool on) {
+      prefs->setValue("locked", int(on));
+      centerButton->setDisabled(on);
+      for (auto *d : dancers)
+        d->configure();
     });
     section("DANCE & DISPLAY");
     danceChoice = choice("dance", "Dance",
@@ -833,6 +930,28 @@ int main(int argc, char **argv) {
     }
     if (used.size() != 48)
       return 19;
+    auto *toggle = ui.findChild<QPushButton *>("lockPosition");
+    auto *buddy = ui.current();
+    buddy->show();
+    QPoint before = buddy->pos();
+    toggle->setChecked(true);
+    if (!buddy->windowFlags().testFlag(Qt::WindowTransparentForInput) ||
+        buddy->acceptDrops() || buddy->pos() != before)
+      return 20;
+    auto pt = buddy->geometry().center();
+    buddy->reminder(pt, 1);
+    if (buddy->hint.isVisible())
+      return 21;
+    buddy->reminder(pt, 3.1);
+    if (!buddy->hint.isVisible())
+      return 22;
+    buddy->reminder(pt, 10);
+    if (buddy->hint.isVisible())
+      return 23;
+    toggle->setChecked(false);
+    if (buddy->windowFlags().testFlag(Qt::WindowTransparentForInput) ||
+        !buddy->acceptDrops())
+      return 24;
     int compact = ui.width();
     ui.browse(true);
     if (ui.cards.size() != 12 || ui.dancers.size() != 1)

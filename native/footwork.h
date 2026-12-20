@@ -70,11 +70,22 @@ inline Step footwork(const Beat &music, int dance, bool extended) {
       cue = jump[phrase % 8][tick % 16];
     if ((phrase / 8) % 2)
       cue = -cue - 1;
-    int index = cue < 0 ? -cue - 1 : cue;
     lift = (quiet ? .006 : music.drop ? .075 : strong ? .042 : .018) * pulse;
-    // Short airborne silhouettes need clearance even at the beat boundary.
-    if (index == 47 || index == 32 || index == 41)
-      lift = (index == 41 ? .045 : .105) + .02 * pulse;
+    if (strong) {
+      // Carry takeoff and landing across adjacent keys, including bar lines.
+      for (int key = tick - 1; key <= tick + 1; ++key) {
+        if (key < 0 || (dance == 0 && key / 16 != tick / 16))
+          continue;
+        int pose = jump[(dance == 2 ? key / 16 : phrase) % 8][key % 16];
+        if (pose < 0)
+          pose = -pose - 1;
+        if (pose != 32 && pose != 41 && pose != 47)
+          continue;
+        double t = qBound(0., std::abs(4 * b - key - .5) - .5, 1.);
+        double arc = 1 - t * t * (3 - 2 * t);
+        lift = qMax(lift, (pose == 41 ? .045 : .105) * arc);
+      }
+    }
   } else if (quiet) {
     cue = taps[beat % 4];
   } else if (dance == 2 || freestyleKick) {
