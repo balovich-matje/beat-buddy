@@ -5,6 +5,7 @@ struct Skin {
   QString name;
   QList<QPixmap> frames;
   double scale = 1;
+  bool hasFootwork = false;
 };
 QList<Skin> cast;
 bool loadPack(QString dir) {
@@ -66,6 +67,15 @@ bool loadPack(QString dir) {
       skin.frames.resize(28);
       for (int j : {19, 18, 0})
         skin.frames << skin.frames.at(j);
+    }
+    if (value.toObject().contains("footwork")) {
+      auto extra = value["footwork"].toArray();
+      if (extra.size() != 32)
+        return false;
+      for (auto path : extra)
+        if (!load(path.toString()))
+          return false;
+      skin.hasFootwork = true;
     }
     // The bundled Ultimate standing frame spans 360 of 512 pixels.
     if (value.toObject()["id"] == "ultimate" && skin.name == "Ultimate Bunny")

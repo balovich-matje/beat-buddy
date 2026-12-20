@@ -1,4 +1,5 @@
 #include "art.h"
+#include "footwork.h"
 #include "plan.h"
 #include <QtNetwork>
 #include <iostream>
@@ -113,17 +114,26 @@ struct Overlay : QWidget {
     p.setRenderHint(QPainter::Antialiasing);
     double now = seconds();
     bool flip = mirror;
+    QPointF travel;
     int k = setting("idle") == 2 ? (hover ? 27 : 7)
                                  : (int(now / 2) % 6 == 5 ? 7 : 6);
     if (rhythm.active) {
       effect(p, rect(), setting("fx", 8), tint(),
              .29 + .06 * setting("radius", 1), rhythm);
       int dance = setting("dance");
-      k = pose(dance == 4 ? rhythm.songBeat : rhythm.beat, dance, flip,
-               rhythm.drop, rhythm.motion);
+      if (dance != 4 && cast[skin].hasFootwork) {
+        auto step = footwork(rhythm, dance);
+        k = step.frame;
+        flip ^= step.reverse;
+        travel =
+            QPointF(mirror ? -step.slide : step.slide, -step.lift) * height();
+      } else
+        k = pose(dance == 4 ? rhythm.songBeat : rhythm.beat, dance, flip,
+                 rhythm.drop, rhythm.motion);
     }
     if (!cast.empty()) {
       p.save();
+      p.translate(travel);
       p.translate(width() / 2., height() * .97);
       if (flip)
         p.scale(-1, 1);
@@ -171,29 +181,56 @@ struct Studio : QWidget {
   QSystemTrayIcon tray;
   QMenu menu;
   QList<Overlay *> dancers;
-  QComboBox target, skin;
-  QLabel status, preview;
+  QComboBox target;
+  QComboBox *danceChoice = nullptr;
+  QLabel status;
   QTimer frame;
+  QElapsedTimer playbackClock;
+  qint64 reportedPosition = -1;
+  double displayPosition = 0;
+
+  // Interpolate coarse player updates, ease small clock corrections and
+  // snap on a seek. Never run more than 80 ms ahead during a stall.
+  qint64 playbackPosition() {
+    qint64 pos = player.position();
+    qint64 dt = playbackClock.isValid() ? playbackClock.restart() : 0;
+    if (!playbackClock.isValid())
+      playbackClock.start();
+    if (reportedPosition < 0 || qAbs(displayPosition - pos) > 120)
+      displayPosition = pos;
+    else {
+      double next = displayPosition + dt;
+      if (pos != reportedPosition)
+        next += .3 * (pos - next);
+      displayPosition =
+          qBound(displayPosition, next, qMax(displayPosition, pos + 80.));
+    }
+    reportedPosition = pos;
+    return qRound64(displayPosition);
+  }
   int uid = 0;
   bool live = false, played = false;
   QStringList stars, lineup;
-  QDialog gallery{this};
-  QGridLayout grid{&gallery};
+  QWidget gallery;
+  QTabBar tabs;
+  QGridLayout grid;
   bool fxGallery = false;
-  QList<QPushButton *> cards;
+  QList<QToolButton *> cards;
   Overlay *current() {
     return dancers.value(qMax(0, target.currentIndex()), dancers.first());
   }
   void refresh(int idx) {
-    QSignalBlocker b(target), c(skin);
+    QSignalBlocker b(target);
     target.clear();
-    skin.clear();
-    for (auto &x : cast)
-      skin.addItem(x.name);
+
     for (auto *d : dancers)
       target.addItem(d->role() + " · " + cast[d->skin].name);
     target.setCurrentIndex(idx);
-    skin.setCurrentIndex(current()->skin);
+    target.setVisible(dancers.size() > 1);
+    if (danceChoice)
+      danceChoice->setItemText(
+          2, cast[current()->skin].hasFootwork ? "Jumpstyle" : "Jump");
+    highlight();
     prefs->setValue("skin", dancers.first()->skin);
     prefs->setValue("mirror", int(dancers.first()->mirror));
   }
@@ -247,7 +284,15 @@ struct Studio : QWidget {
       return;
     auto name = lineup[(lineup.indexOf(cast[current()->skin].name) + 1) %
                        lineup.size()];
-    skin.setCurrentText(name);
+    selectSkin(name);
+  }
+  void selectSkin(const QString &name) {
+    for (int i = 0; i < cast.size(); ++i)
+      if (cast[i].name == name) {
+        current()->skin = i;
+        refresh(target.currentIndex());
+        break;
+      }
   }
   void open(QString f) {
     if (f.isEmpty())
@@ -260,10 +305,13 @@ struct Studio : QWidget {
       next();
     played = true;
     f = QFileInfo(f).absoluteFilePath();
+    reportedPosition = -1;
     plan.open(QUrl::fromLocalFile(f));
     player.setSource(QUrl::fromLocalFile(f));
     player.play();
-    status.setText(QFileInfo(f).fileName());
+    status.setToolTip(f);
+    status.setText(status.fontMetrics().elidedText(QFileInfo(f).fileName(),
+                                                   Qt::ElideMiddle, 288));
   }
   void listen() {
     if (live) {
@@ -283,14 +331,27 @@ struct Studio : QWidget {
     status.setText(live ? "Listening to system audio"
                         : "Capture unavailable. Check output and permissions.");
   }
+  void highlight() {
+    int selected = fxGallery ? setting("fx", 8) : current()->skin;
+    for (auto *card : cards)
+      card->setChecked(card->property("idx").toInt() == selected);
+  }
+  void collapse() {
+    gallery.hide();
+    layout()->activate();
+    adjustSize();
+  }
   void browse(bool fx) {
+    QSignalBlocker block(tabs);
+    tabs.setCurrentIndex(fx ? 1 : 0);
+
     fxGallery = fx;
     cards.clear();
     while (auto *i = grid.takeAt(0)) {
       delete i->widget();
       delete i;
     }
-    gallery.setWindowTitle(fx ? "Visualizer" : "Characters");
+
     QList<int> ids;
     for (int i = 0; i < (fx ? effects.size() : cast.size()); i++)
       ids << i;
@@ -302,22 +363,28 @@ struct Studio : QWidget {
     for (int i : ids) {
       int row = j / 3 * 2, col = j % 3;
       j++;
-      auto *btn = new QPushButton(fx ? effects[i] : cast[i].name);
+      auto *btn = new QToolButton;
+      btn->setText(fx ? effects[i] : cast[i].name);
+      btn->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
+      btn->setCheckable(true);
+      btn->setFixedSize(128, 122);
+      btn->setCursor(Qt::PointingHandCursor);
       btn->setProperty("idx", i);
       btn->setIconSize(QSize(90, 86));
       cards << btn;
       grid.addWidget(btn, row, col);
       connect(btn, &QPushButton::clicked, this, [this, fx, i] {
         if (fx)
-          findChild<QComboBox *>("fx")->setCurrentIndex(i);
+          prefs->setValue("fx", i);
         else
-          skin.setCurrentIndex(i);
-        gallery.hide();
+          selectSkin(cast[i].name);
+        highlight();
       });
       if (!fx) {
         auto n = cast[i].name;
         auto *bar = new QWidget;
         auto *l = new QHBoxLayout(bar);
+        l->setContentsMargins(2, 0, 2, 6);
         for (QString key : {"stars", "lineup"}) {
           auto &list = key == "stars" ? stars : lineup;
           auto *cb = new QCheckBox(key == "stars" ? "★" : "Lineup");
@@ -335,12 +402,61 @@ struct Studio : QWidget {
         grid.addWidget(bar, row + 1, col);
       }
     }
+    highlight();
     gallery.show();
-    gallery.raise();
+    layout()->activate();
+    adjustSize();
+    auto area = screen()->availableGeometry();
+    if (frameGeometry().right() > area.right())
+      move(qMax(area.left(), area.right() - frameGeometry().width()), y());
   }
   Studio() {
-    setWindowTitle("BeatBuddy · Options");
-    setMinimumWidth(416);
+    setWindowTitle("BeatBuddy · Settings");
+    auto *shell = new QHBoxLayout(this);
+    shell->setContentsMargins(0, 0, 0, 0);
+    shell->setSpacing(0);
+    auto *settings = new QWidget;
+    auto *left = new QScrollArea;
+    left->setFrameShape(QFrame::NoFrame);
+    left->setWidgetResizable(true);
+    left->setWidget(settings);
+    shell->addWidget(left);
+    shell->addWidget(&gallery);
+    gallery.setFixedWidth(448);
+    auto *panel = new QVBoxLayout(&gallery);
+    auto *header = new QHBoxLayout;
+    tabs.addTab("Characters");
+    tabs.addTab("Visualizer");
+    tabs.setExpanding(true);
+    tabs.setDrawBase(false);
+    header->addWidget(&tabs, 1);
+    auto *closePanel = new QToolButton;
+    closePanel->setText("×");
+    closePanel->setToolTip("Close gallery");
+    header->addWidget(closePanel);
+    panel->addLayout(header);
+    auto *scroll = new QScrollArea;
+    scroll->setFrameShape(QFrame::NoFrame);
+    scroll->setWidgetResizable(true);
+    auto *page = new QWidget;
+    page->setLayout(&grid);
+    grid.setContentsMargins(2, 6, 2, 6);
+    grid.setSpacing(6);
+    grid.setAlignment(Qt::AlignTop);
+    page->setStyleSheet(
+        "QToolButton {background:rgba(128,128,128,0.09); border:1px solid "
+        "rgba(128,128,128,0.24); border-radius:10px;}"
+        "QToolButton:hover {background:rgba(69,157,213,0.12);}"
+        "QToolButton:checked {border:2px solid "
+        "#459dd5;background:rgba(69,157,213,0.17);}");
+    scroll->setWidget(page);
+    panel->addWidget(scroll);
+    gallery.hide();
+    connect(closePanel, &QToolButton::clicked, this, &Studio::collapse);
+    connect(&tabs, &QTabBar::currentChanged, this, [this, scroll](int index) {
+      browse(index == 1);
+      scroll->verticalScrollBar()->setValue(0);
+    });
     stars = prefs->value("stars").toStringList();
     lineup = prefs->value("lineup").toStringList();
     add();
@@ -362,7 +478,16 @@ struct Studio : QWidget {
                 meter.feed(a.data(), a.size(), 1, f.sampleRate());
               }
             });
-    auto *layout = new QVBoxLayout(this);
+    auto *layout = new QVBoxLayout(settings);
+    layout->setContentsMargins(12, 10, 12, 10);
+    layout->setSpacing(1);
+    auto *openGallery = new QPushButton("Characters  ›");
+    connect(openGallery, &QPushButton::clicked, this, [this] {
+      if (gallery.isVisible() && !fxGallery)
+        collapse();
+      else
+        browse(false);
+    });
     auto section = [&](QString title) {
       auto *l = new QLabel(title);
       l->setStyleSheet("font-weight:bold;color:#459dd5;padding-top:6px;border-"
@@ -371,6 +496,7 @@ struct Studio : QWidget {
     };
     auto row = [&]() {
       auto *r = new QHBoxLayout;
+      r->setSpacing(5);
       layout->addLayout(r);
       return r;
     };
@@ -407,22 +533,13 @@ struct Studio : QWidget {
           d->configure();
       });
     };
-    section("CHARACTERS");
+    section("SETTINGS");
     auto *r = row();
-    r->addWidget(&target, 1);
+    r->addWidget(openGallery, 1);
+    layout->addWidget(&target);
     btn(r, "Center", [this] { current()->center(); });
     connect(&target, &QComboBox::activated, this,
             [this](int) { focus(current()->id); });
-    r = row();
-    r->addWidget(&preview);
-    r->addWidget(&skin, 1);
-    connect(&skin, &QComboBox::currentIndexChanged, this, [this](int i) {
-      if (i < 0)
-        return;
-      current()->skin = i;
-      refresh(target.currentIndex());
-    });
-    btn(r, "Gallery", [this] { browse(false); });
     btn(r, "+ Pack", [this] {
       auto dir = QFileDialog::getExistingDirectory(this);
       if (dir.isEmpty())
@@ -434,8 +551,8 @@ struct Studio : QWidget {
       auto dirs = prefs->value("packs").toStringList();
       dirs << dir;
       prefs->setValue("packs", dirs);
-      current()->skin = cast.size() - 1;
-      refresh(target.currentIndex());
+      selectSkin(cast.last().name);
+      browse(false);
     });
     r = row();
     btn(r, "+ Dancer", [this] { add(); });
@@ -443,7 +560,7 @@ struct Studio : QWidget {
       current()->mirror = !current()->mirror;
       refresh(target.currentIndex());
     });
-    btn(r, "Remove / clear extras", [this] {
+    btn(r, "Remove extras", [this] {
       if (current()->id)
         remove(current()->id);
       else
@@ -454,13 +571,18 @@ struct Studio : QWidget {
     check(r, "rotate", "Rotate on next file", 0);
     btn(r, "Next", [this] { next(); });
     section("DANCE & DISPLAY");
-    choice("dance", "Dance", {"Freestyle", "Shuffle", "Jump", "Groove", "Dab"});
+    danceChoice = choice("dance", "Dance",
+                         {"Freestyle", "Shuffle", "Jump", "Groove", "Dab"});
     choice("idle", "On silence", {"Hide", "Rest", "Wait"});
     QStringList sizes = {"Small", "Medium", "Large"};
     choice("size", "Display size", sizes);
     section("VISUALIZER");
-    choice("fx", "Style", effects, 8);
-    btn(layout, "Effect gallery", [this] { browse(true); });
+    btn(layout, "Visualizer gallery  ›", [this] {
+      if (gallery.isVisible() && fxGallery)
+        collapse();
+      else
+        browse(true);
+    });
     choice("radius", "Effect size", sizes, 1);
     auto mode = choice("cycle", "Color mode", {"Fixed", "Color Cycle"}, 1);
     auto preset =
@@ -497,6 +619,7 @@ struct Studio : QWidget {
     btn(r, "Listen / stop", [this] { listen(); });
 #ifdef Q_OS_MACOS
     check(r, "autoListen", "Listen on launch", 1);
+    r = row();
 #endif
     btn(r, "Open music…", [this] { open(QFileDialog::getOpenFileName(this)); });
     btn(r, "Play / Pause", [this] {
@@ -508,10 +631,13 @@ struct Studio : QWidget {
         player.play();
     });
     r = row();
-    check(r, "top", "Always on top", 1);
+    check(r, "top", "On top", 1);
     check(r, "spaces", "All desktops", 1);
     btn(r, "Hide / Show",
         [this] { prefs->setValue("hidden", 1 - setting("hidden")); });
+    status.setMinimumWidth(0);
+    status.setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    status.setMaximumWidth(314);
     layout->addWidget(&status);
     r = row();
     btn(r, "Check updates", [this] {
@@ -533,6 +659,12 @@ struct Studio : QWidget {
       });
     });
     btn(r, "Quit", [] { qApp->quit(); });
+    layout->addStretch();
+    refresh(0);
+    left->setFixedWidth(qMax(342, layout->minimumSize().width() + 18));
+    left->setFixedHeight(
+        qMin(640, screen()->availableGeometry().height() - 64));
+    shell->setSizeConstraint(QLayout::SetFixedSize);
     tray.setIcon(QIcon(cast.first().frames[0]));
     menu.addAction("Options", this, [this] { focus(0); });
     menu.addAction("Listen / stop", this, [this] { listen(); });
@@ -552,7 +684,9 @@ struct Studio : QWidget {
         status.setText(rhythm.active ? "System audio · Signal detected"
                                      : "Listening · No signal yet");
       if (player.isPlaying())
-        rhythm = plan.at(player.position(), rhythm);
+        rhythm = plan.at(playbackPosition(), rhythm);
+      else
+        reportedPosition = -1;
       int interval = rhythm.active ? (dancers.size() > 4 ? 33 : 16) : 100;
       if (frame.interval() != interval)
         frame.setInterval(interval);
@@ -560,9 +694,6 @@ struct Studio : QWidget {
         d->tick();
       int sample = int(seconds() * 3) % 6;
       static int poses[] = {0, 1, 8, 9, 11, 3};
-      if (isVisible())
-        preview.setPixmap(cast[current()->skin].frames[poses[sample]].scaled(
-            54, 54, Qt::KeepAspectRatio, Qt::SmoothTransformation));
       if (gallery.isVisible())
         for (auto *c : cards) {
           int i = c->property("idx").toInt();
@@ -581,6 +712,7 @@ struct Studio : QWidget {
             c->setIcon(cast[i].frames[poses[sample]]);
         }
     });
+    frame.setTimerType(Qt::PreciseTimer);
     frame.start(16);
   }
   ~Studio() {
@@ -617,7 +749,9 @@ int main(int argc, char **argv) {
   }
   Studio ui;
   if (!test && args.contains("--skin"))
-    ui.skin.setCurrentText(args.value(args.indexOf("--skin") + 1));
+    ui.selectSkin(args.value(args.indexOf("--skin") + 1));
+  if (!test && args.contains("--dance"))
+    ui.danceChoice->setCurrentText(args.value(args.indexOf("--dance") + 1));
   if (test) {
     for (auto motion : {Motion::Rest, Motion::Sway, Motion::Dance}) {
       for (bool impact : {false, true}) {
@@ -643,6 +777,8 @@ int main(int argc, char **argv) {
     if (!rhythm.active)
       return 2;
     ui.add();
+    if (ui.target.count() != 2 || ui.current()->id == 0)
+      return 16;
     ui.current()->mirror = true;
     for (int i = 0; i < effects.size(); i++) {
       prefs->setValue("fx", i);
@@ -651,18 +787,55 @@ int main(int argc, char **argv) {
         return 3;
     }
     ui.remove(1);
+    if (ui.target.count() != 1 || ui.current()->id != 0)
+      return 17;
+    for (int i = 0; i < cast.size(); ++i) {
+      if (!cast[i].hasFootwork)
+        continue;
+      ui.selectSkin(cast[i].name);
+      if (ui.danceChoice->itemText(2) != "Jumpstyle")
+        return 11;
+      for (int dance = 0; dance < 4; ++dance) {
+        prefs->setValue("dance", dance);
+        for (int j = 0; j < 128; ++j) {
+          rhythm.songBeat = j / 4.;
+          rhythm.motion = j < 16   ? Motion::Rest
+                          : j < 32 ? Motion::Sway
+                                   : Motion::Dance;
+          rhythm.drop = j >= 112;
+          auto step = footwork(rhythm, dance);
+          if (step.frame < 31 || step.frame >= cast[i].frames.size() ||
+              std::abs(step.slide) > .13 || ui.current()->grab().isNull())
+            return 12;
+        }
+      }
+    }
+    int compact = ui.width();
     ui.browse(true);
     if (ui.cards.size() != 12 || ui.dancers.size() != 1)
       return 4;
-    ui.gallery.hide();
-    ui.browse(false);
+    if (ui.width() <= compact)
+      return 13;
+    ui.cards.first()->click();
+    if (setting("fx") != 0)
+      return 14;
+    ui.tabs.setCurrentIndex(0);
     if (ui.cards.size() != cast.size())
       return 5;
-    ui.gallery.hide();
+    ui.cards.first()->click();
+    ui.collapse();
+    if (ui.width() != compact)
+      return 15;
     qInfo() << cast.size()
             << "skins, 12 effects, audio, galleries and overlays passed";
     if (args.size() == 2)
       return 0;
+    for (auto &skin : cast)
+      if (skin.hasFootwork) {
+        ui.selectSkin(skin.name);
+        ui.danceChoice->setCurrentIndex(1);
+        break;
+      }
     ui.meter.reset();
     ui.output.setMuted(true);
     ui.open(args.last());
