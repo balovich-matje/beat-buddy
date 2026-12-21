@@ -1,4 +1,6 @@
-# Create a character with all nine dances
+# Create a character with up to ten dances
+
+For all ten dances in v0.11.0, append `--dash` to prepare, build, check and export. Follow the same steps with 25 sheets and 199 frames. The instructions below default to the nine-dance format for compatibility.
 
 Open the latest repository in a coding agent and ask it to **create Nova following AGENTS.md and Characters/README.md**. Include a design description or artwork you can use. An existing character pack is optional. The toolkit prepares prompts, processes art and exports a portable file. An image generator or artist supplies the drawings.
 

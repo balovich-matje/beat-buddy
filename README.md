@@ -13,7 +13,7 @@ Choose a .bbpack on first launch. Use the **Characters** tab footer to import or
 
 ## Create a character
 
-Open this repository in a coding agent and ask it to **create a character following AGENTS.md and Characters/README.md**. The [creator guide](Characters/README.md) covers all nine dances, local reference extraction and exporting a 159-frame `.bbpack` for BeatBuddy 0.10.0 and later. Use `--v09` for the seven-dance 0.9.0 release. A reference pack is optional.
+Open this repository in a coding agent and ask it to **create a character following AGENTS.md and Characters/README.md**. The [creator guide](Characters/README.md) covers all ten dances. Use `--dash` for the full 199-frame pack on BeatBuddy 0.11.0 or later. The default 159-frame export supports nine dances on 0.10.0 and later. Use `--v09` for the seven-dance 0.9.0 release. A reference pack is optional.
 
 ## Development
 
