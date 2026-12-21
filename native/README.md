@@ -12,10 +12,16 @@ Launch with `--skin "Name" --dance Shuffle` to select the dancer and routine. Op
 
 ## Sending one character
 
-Use **+ Pack → Export selected character** to save a single .bbpack. On another device with this native version, use **+ Pack → Import .bbpack**. The app stores a validated copy in its application data directory. The source file can then be moved. Duplicate names are rejected. **Load existing folder** continues to link a pack.json directory in place.
+Use **Characters → Export selected** to save a single .bbpack. On another device with this native version, use **Characters → Import**. The app stores a validated copy in its application data directory. The source file can then be moved. Duplicate names are rejected. **Load folder** continues to link a pack.json directory in place.
 
 The BBP1 container stores a UTF-8 name, display scale and ordered PNG frames. No source folders, scripts, audio, credentials or other skins are included. Pack files contain the rendered assets at runtime resolution. Keep original sources for editing. The 64-entry footwork extension adds shuffle. The 80-entry variant adds eight directional Dab drawings followed by eight Tecktonik drawings. The 96-entry variant adds sixteen Industrial poses for guards, strikes, turns and overhead accents. The 112-entry variant adds four groups of four for weight shifts, sweeps, headbangs and pivots. It requires a build with expanded Industrial support. The 128-entry set appends eight Headbanging and eight Caramelldansen poses. Freestyle weaves accents into a Shuffle glide for 143- and 159-frame packs. See archive.h and footwork.h for ordering.
 
 For a character-free build, configure a **fresh build directory** with `-DBEATBUDDY_BUNDLE_ART=OFF`. Never reuse a bundle with previously copied resources. On first launch without any installed packs, choose a .bbpack. To run the import smoke test without changing your installed characters, use `BeatBuddy --check --pack /path/to/file.bbpack`.
 
 On macOS 26+ with a matching SDK, open **All apps** beside Listen / stop. Choose **Only** or **Exclude** and a running app. This setting follows the selected bundle ID for live audio. A separately identified helper may produce its own audio. Opened music files use the internal player independently.
+
+## Hotkeys
+
+Open **Hotkeys** in Settings to edit, clear or restore shortcuts. Use a letter or digit with at least one of Control, Option/Alt, Command or Super. On macOS the defaults are Control + Option + Command with P for pause/resume, H for hide/show, S for settings and X for quit. On Windows and Linux use Ctrl + Alt with P, H or S and Ctrl + Alt + Shift + Q to quit. Live pause stops capture and resumes listening on the next press. Local file playback resumes from its paused position.
+
+Global shortcuts use macOS Carbon, Windows RegisterHotKey or X11 when built with X11 development headers and running on xcb. Other sessions, including native Wayland, use application shortcuts while BeatBuddy is active. The editor shows the current scope and unavailable bindings.

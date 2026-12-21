@@ -34,7 +34,7 @@ jobs:
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y patchelf libgl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libpulse0 libegl1 libxkbcommon-dev libasound2t64
+          sudo apt-get install -y patchelf libx11-dev libgl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libpulse0 libegl1 libxkbcommon-dev libasound2t64
       - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBEATBUDDY_BUNDLE_ART=OFF
       - run: cmake --build build --config Release --parallel 3
       - run: ctest --test-dir build -C Release --output-on-failure

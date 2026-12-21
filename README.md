@@ -9,7 +9,7 @@ Get the [latest release](https://github.com/balovich-matje/beat-buddy/releases/l
 - **Windows x64** — extract the entire ZIP and run BeatBuddy.exe from the extracted folder. Keep its DLLs and plugins alongside it.
 - **Linux x64** — extract the tar.gz and run ./BeatBuddy from the extracted directory. Target platform is Ubuntu 24.04 with X11 or XWayland. For live listening install pulseaudio-utils and use PulseAudio or PipeWire with PulseAudio compatibility. X11 is recommended for window positioning and click-through support.
 
-Choose a .bbpack on first launch. Use **+ Pack** to install additional characters or export a selected character. Open **Characters · Visualizers · Dances** and choose **Dances** to preview and select a style. Some packs include extra dances. Use the system tray or menu bar icon to reopen Options when the dancer is locked.
+Choose a .bbpack on first launch. Use the **Characters** tab footer to import or export a pack or link a folder. Open **Characters · Visualizers · Dances** and choose **Dances** to preview and select a style. Some packs include extra dances. Use the system tray or menu bar icon to reopen Options when the dancer is locked.
 
 ## Create a character
 

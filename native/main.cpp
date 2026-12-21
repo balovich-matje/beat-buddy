@@ -1,6 +1,7 @@
 #include "archive.h"
 #include "footwork.h"
 #include "plan.h"
+#include "hotkeys.h"
 #include <QtNetwork>
 #include <iostream>
 #include <optional>
@@ -362,7 +363,9 @@ struct Studio : QWidget {
   int uid = 0;
   bool live = false;
   QPushButton *openGallery = nullptr;
-  QWidget gallery;
+  QWidget gallery, packFooter;
+  Hotkeys hotkeys;
+  bool pausedLive = false;
   QTabBar tabs;
   QGridLayout grid;
   enum Page { Characters, Visualizer, Dances };
@@ -385,6 +388,7 @@ struct Studio : QWidget {
       browse(Dances);
     highlight();
     prefs->setValue("skin", dancers.first()->skin);
+    prefs->setValue("skinName", cast[dancers.first()->skin].name);
     prefs->setValue("mirror", int(dancers.first()->mirror));
   }
   void focus(int id) {
@@ -419,7 +423,14 @@ struct Studio : QWidget {
     d->play = [this](QString f) { open(f); };
     d->configure();
     if (dancers.empty()) {
-      d->skin = qBound(0, setting("skin"), int(cast.size() - 1));
+      if (prefs->contains("skinName")) {
+        const QString saved = prefs->value("skinName").toString();
+        for (int i = 0; i < cast.size(); ++i)
+          if (cast[i].name == saved)
+            d->skin = i;
+      } else if (unsigned(setting("skin")) < unsigned(cast.size())) {
+        d->skin = setting("skin");
+      }
       d->mirror = setting("mirror");
       d->center();
       d->place(prefs->value("pos", d->pos()).toPoint(), d->screen());
@@ -443,6 +454,7 @@ struct Studio : QWidget {
   void open(QString f) {
     if (f.isEmpty())
       return;
+    pausedLive = false;
     if (live)
       stopTap();
     live = false;
@@ -456,7 +468,40 @@ struct Studio : QWidget {
     status.setText(status.fontMetrics().elidedText(QFileInfo(f).fileName(),
                                                    Qt::ElideMiddle, 288));
   }
+  void pauseOrResume() {
+    if (live) {
+      listen();
+      pausedLive = true;
+      status.setText("Listening paused");
+    } else if (pausedLive || player.source().isEmpty()) {
+      listen();
+    } else if (player.isPlaying()) {
+      player.pause();
+      status.setText("Playback paused");
+    } else {
+      player.play();
+      status.setText(player.source().fileName());
+    }
+  }
+  void handleHotkey(int action) {
+    switch (action) {
+    case 0: pauseOrResume(); break;
+    case 1: toggleHidden(); break;
+    case 2: focus(0); break;
+    case 3: qApp->quit(); break;
+    }
+  }
+  void toggleHidden() {
+    const bool hiding = !setting("hidden");
+    prefs->setValue("hidden", int(hiding));
+    for (auto *d : dancers) {
+      if (!hiding)
+        d->flash = seconds() + 1.25;
+      d->tick();
+    }
+  }
   void listen() {
+    pausedLive = false;
     if (live) {
       stopTap();
       live = false;
@@ -497,6 +542,7 @@ struct Studio : QWidget {
     QSignalBlocker block(tabs);
     tabs.setCurrentIndex(page);
     pageIndex = page;
+    packFooter.setVisible(page == Characters);
     const auto dances = danceNames();
     cards.clear();
     while (auto *i = grid.takeAt(0)) {
@@ -581,7 +627,8 @@ struct Studio : QWidget {
         "QToolButton:checked {border:2px solid "
         "#459dd5;background:rgba(69,157,213,0.17);}");
     scroll->setWidget(page);
-    panel->addWidget(scroll);
+    panel->addWidget(scroll, 1);
+    panel->addWidget(&packFooter);
     gallery.hide();
     connect(closePanel, &QToolButton::clicked, this, &Studio::collapse);
     connect(&tabs, &QTabBar::currentChanged, this, [this, scroll](int index) {
@@ -699,10 +746,11 @@ struct Studio : QWidget {
     });
     connect(&target, &QComboBox::activated, this,
             [this](int) { focus(current()->id); });
-    auto *packButton = btn(r, "+ Pack", [] {});
-    auto *packs = new QMenu(packButton);
-    packButton->setMenu(packs);
-    packs->addAction("Import .bbpack…", this, [this] {
+    auto *packs = new QHBoxLayout(&packFooter);
+    packs->setContentsMargins(2, 4, 2, 0);
+    packs->setSpacing(6);
+    packFooter.setStyleSheet(settings->styleSheet());
+    btn(packs, "Import…", [this] {
       auto path = QFileDialog::getOpenFileName(
           this, "Install character", {}, "BeatBuddy character (*.bbpack)");
       if (path.isEmpty())
@@ -716,7 +764,7 @@ struct Studio : QWidget {
       selectSkin(cast.last().name);
       browse(Characters);
     });
-    packs->addAction("Export selected character…", this, [this] {
+    btn(packs, "Export selected…", [this] {
       auto skin = cast[current()->skin];
       auto name = skin.name;
       name.replace(QRegularExpression("[^a-zA-Z0-9 _()-]"), "_");
@@ -737,7 +785,7 @@ struct Studio : QWidget {
         QMessageBox::warning(this, "Cannot export character",
                              "Choose a writable destination.");
     });
-    packs->addAction("Load existing folder…", this, [this] {
+    btn(packs, "Load folder…", [this] {
       auto dir = QFileDialog::getExistingDirectory(this);
       if (dir.isEmpty())
         return;
@@ -877,20 +925,12 @@ struct Studio : QWidget {
     r = row();
 #endif
     btn(r, "Open music…", [this] { open(QFileDialog::getOpenFileName(this)); });
-    btn(r, "Play / Pause", [this] {
-      if (live)
-        listen();
-      if (player.isPlaying())
-        player.pause();
-      else
-        player.play();
-    });
+    btn(r, "Pause / Resume", [this] { pauseOrResume(); });
     r = row();
     r->setSpacing(10);
     check(r, "top", "On top", 1);
     check(r, "spaces", "All desktops", 1);
-    btn(r, "Hide / Show",
-        [this] { prefs->setValue("hidden", 1 - setting("hidden")); });
+    btn(r, "Hide / Show", [this] { toggleHidden(); });
     status.setMinimumWidth(0);
     status.setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     status.setFixedHeight(18);
@@ -917,6 +957,7 @@ struct Studio : QWidget {
         net->deleteLater();
       });
     });
+    btn(r, "Hotkeys…", [this] { hotkeys.edit(this, *prefs); });
     btn(r, "Quit", [] { qApp->quit(); });
     refresh(0);
     left->setFixedWidth(qMax(356, layout->minimumSize().width() + 18));
@@ -926,6 +967,8 @@ struct Studio : QWidget {
     tray.setIcon(QIcon(cast.first().frames[0]));
     menu.addAction("Options", this, [this] { focus(0); });
     menu.addAction("Listen / stop", this, [this] { listen(); });
+    menu.addAction("Pause / Resume", this, [this] { pauseOrResume(); });
+    menu.addAction("Hide / Show", this, [this] { toggleHidden(); });
     menu.addAction("Quit", qApp, &QApplication::quit);
     tray.setContextMenu(&menu);
     connect(&tray, &QSystemTrayIcon::activated, this, [this](auto reason) {
@@ -1317,12 +1360,23 @@ int main(int argc, char **argv) {
     buddy->reminder(pt, 10);
     if (buddy->hint.isVisible())
       return 23;
+    ui.handleHotkey(1);
+    if (buddy->isVisible() || !setting("hidden"))
+      return 48;
+    ui.handleHotkey(1);
+    if (!buddy->isVisible() || !buddy->locked)
+      return 49;
     toggle->setChecked(false);
     if (buddy->windowFlags().testFlag(Qt::WindowTransparentForInput) ||
         !buddy->acceptDrops())
       return 24;
     int compact = ui.width();
+    ui.browse(Studio::Characters);
+    if (ui.packFooter.isHidden() || ui.packFooter.findChildren<QPushButton *>().size() != 3)
+      return 46;
     ui.browse(Studio::Visualizer);
+    if (!ui.packFooter.isHidden())
+      return 47;
     if (ui.cards.size() != 12 || ui.dancers.size() != 1)
       return 4;
     if (ui.width() <= compact)
@@ -1331,7 +1385,7 @@ int main(int argc, char **argv) {
     if (setting("fx") != 0)
       return 14;
     ui.tabs.setCurrentIndex(Studio::Dances);
-    if (ui.cards.size() != ui.danceNames().size())
+    if (!ui.packFooter.isHidden() || ui.cards.size() != ui.danceNames().size())
       return 37;
     ui.cards.at(4)->click();
     if (setting("dance") != 4 || !ui.cards.at(4)->isChecked())
@@ -1363,6 +1417,7 @@ int main(int argc, char **argv) {
       app.exit(ui.player.position() > 0 && rhythm.level > 0 ? 0 : 7);
     });
   } else {
+    ui.hotkeys.start(&ui, *prefs, [&ui](int action) { ui.handleHotkey(action); });
     ui.tray.show();
     ui.show();
     if (args.size() > 1 && QFile::exists(args.last()))
