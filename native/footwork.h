@@ -270,6 +270,28 @@ inline Step footwork(const Beat &music, int dance, bool extended,
   return {31 + (cue < 0 ? -cue - 1 : cue), cue < 0, slide, lift};
 }
 
+// Planted shoulder roll, hip accents and arm phrases. No travel.
+// Keep the same beat grid across intensity changes.
+inline Step dashWave(const Beat &music) {
+  const double b = music.songBeat;
+  if (music.motion == Motion::Rest && !music.drop)
+    return {175 + int(b * 2) % 8, false, 0., 0.};
+  if (music.motion == Motion::Sway && !music.drop) {
+    static constexpr int sway[] = {0, 1, 2, 3, 4, 5, 6, 7,
+                                   8, 9, 10, 11, 12, 13, 14, 15};
+    return {175 + sway[int(b * 2) % 16], false, 0., 0.};
+  }
+  // Land the deepest hip shift or raised fist on a beat. Return via
+  // the same shoulder before changing sides.
+  static constexpr int hips[] = {10, 11, 12, 13, 14, 15, 8, 9};
+  static constexpr int arms[] = {17, 18, 19, 16, 21, 20, 16, 19,
+                                 22, 23, 21, 20, 17, 18, 19, 16};
+  int tick = int(b * 4);
+  bool gesture = (int(b) / 4) % 4 == 2 || (music.drop && int(b) % 4 >= 2);
+  int pose = gesture ? arms[tick % 16] : hips[tick % 8];
+  return {175 + pose, gesture && (int(b) / 16) % 2 != 0, 0., 0.};
+}
+
 // All offsets share the song clock. Land the downward whip and each hip
 // change on the beat; draw the recovery between hits.
 inline Step bonusDance(const Beat &music, int dance) {
@@ -286,6 +308,12 @@ inline Step bonusDance(const Beat &music, int dance) {
     int beat = int(cycle);
     double phase = cycle - beat;
     int stage = phase < .22 ? 0 : phase < .52 ? 1 : phase < .82 ? 2 : 3;
+    // At fast tempos keep the neck flexed. Pass through the same
+    // halfway pose on the way up and down instead of arching back.
+    if (music.bpm >= 160 && !quiet) {
+      const int compact[] = {strong && beat % 4 >= 2 ? 4 : 0, 1, 7, 1};
+      return {143 + compact[stage], false, 0., 0.};
+    }
     int key = quiet ? (int(b) % 2 ? 7 : 1)
                     : strong ? whip[(beat % 4) * 4 + stage]
                              : nod[int(b * 2) % 4];
@@ -304,6 +332,8 @@ inline Step freestyle(const Beat &music, int frames) {
   double phase = b - beat;
   bool quiet = music.motion == Motion::Rest && !music.drop;
   bool strong = music.motion == Motion::Dance || music.drop;
+  if (frames == 199 && quiet && (beat / 4) % 2 == 0)
+    return dashWave(music);
   Step step = footwork(music, 1, true, true, frames >= 175);
   // Arrive on beat two, hold one beat for a hit, then ease into the
   // return glide. Keep the same travel curve across energy changes.

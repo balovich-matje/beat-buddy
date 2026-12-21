@@ -56,3 +56,7 @@ Review Freestyle, Shuffle, Jumpstyle, Groove, Dab, Tecktonik, Industrial, Headba
 ### Optional Jumpstyle turns
 
 For builds supporting 175 frames, add `--turns` to prepare, build, check and export. Sheets 21 and 22 add rear and diagonal combinations. These packs also use a longer Shuffle cycle with one arms-out spin every 128 beats. Extract detects the format automatically. Use the default 159-frame workflow for compatibility with v0.10.0.
+
+### Dash Wave
+
+Use `--dash` on prepare, build, check and export for all ten dances (199 frames). This includes the Jumpstyle extension. Sheets 23–25 add the folded-arm shoulder roll, hip sways and overhead gestures. Draw the boots on a common baseline with no walking. Freestyle can use the shoulder roll during quiet phrases. Older packs keep their own dance lists. The v0.10.0 release cannot load 199-frame packs.

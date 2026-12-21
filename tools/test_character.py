@@ -20,9 +20,12 @@ class CharacterTest(unittest.TestCase):
     def test_turns(self):
         self.round_trip(True)
 
-    def round_trip(self, turns):
-        files = kit.TURN_FILES if turns else kit.FILES
-        last = 22 if turns else 20
+    def test_dash(self):
+        self.round_trip(False, True)
+
+    def round_trip(self, turns, dash=False):
+        files = kit.DASH_FILES if dash else kit.TURN_FILES if turns else kit.FILES
+        last = 25 if dash else 22 if turns else 20
         with tempfile.TemporaryDirectory() as tmp, patch.object(kit, "ROOT", Path(tmp)):
             (kit.ROOT / "Characters").mkdir()
             work = kit.ROOT / ".build/art/test"
@@ -30,14 +33,16 @@ class CharacterTest(unittest.TestCase):
 
             def run(action, value="Test"):
                 args = ["character.py", action, "test", str(value)]
-                if turns and action != "extract":
+                if dash and action != "extract":
+                    args.append("--dash")
+                elif turns and action != "extract":
                     args.append("--turns")
                 with patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()):
                     kit.main()
 
             run("prepare")
             index = json.loads((work / "frames.json").read_text())
-            self.assertEqual(len(index), 175 if turns else 159)
+            self.assertEqual(len(index), 199 if dash else 175 if turns else 159)
             self.assertEqual([entry["file"] for entry in index], files)
             self.assertEqual([index[i]["sheet"] for i in (31, 63, 79, 95, 103, 111, 127, 143, 151)],
                              [5, 9, 11, 13, 14, 15, 17, 19, 20])

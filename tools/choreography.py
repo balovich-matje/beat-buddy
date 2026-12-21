@@ -75,8 +75,22 @@ TURN_SHEETS = [
 ]
 
 
-def plan(turns=False):
-    for number, (title, top, bottom) in enumerate(SHEETS + (TURN_SHEETS if turns else []), 1):
+DASH_SHEETS = [
+    ("Dash Wave · folded arms, planted shoulder roll",
+     "chin down | tilt left | deep left lean hip right | chin up left",
+     "chin up center | chin up right | deep right lean hip left | chin down right"),
+    ("Dash Wave · hands on hips, soft knees",
+     "center | hip left | hip fully left right heel up | recoil",
+     "center dip | hip right | hip fully right left heel up | recover"),
+    ("Dash Wave · planted club gestures",
+     "fist by shoulder | fist overhead | loose wrist up | hand brushes hair",
+     "palms low | hands by shoulders | high V lean | hands behind head"),
+]
+
+
+def plan(turns=False, dash=False):
+    sheets = SHEETS + (TURN_SHEETS if turns or dash else []) + (DASH_SHEETS if dash else [])
+    for number, (title, top, bottom) in enumerate(sheets, 1):
         cells = top.split(" | ") + bottom.split(" | ")
         if len(cells) != 8:
             raise ValueError(title)

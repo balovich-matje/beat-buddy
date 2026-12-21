@@ -8,6 +8,8 @@
 static Step danceStep(const Skin &skin, const Beat &music, int dance) {
   if (dance == 0 && skin.industrialFootwork())
     return freestyle(music, skin.frames.size());
+  if (dance == 9 && skin.dashWave())
+    return dashWave(music);
   if (dance >= 7 && skin.bonusSteps())
     return bonusDance(music, dance);
   if (dance >= 4)
@@ -118,7 +120,7 @@ struct Overlay : QWidget {
     int style = id ? ownDance : setting("dance");
     const auto &s = cast[skin];
     if ((style == 5 && !s.armSteps) || (style == 6 && !s.industrialSteps) ||
-        (style >= 7 && !s.bonusSteps()))
+        (style >= 7 && !s.bonusSteps()) || (style == 9 && !s.dashWave()))
       return 3;
     return style;
   }
@@ -354,6 +356,8 @@ struct Studio : QWidget {
       names << "Industrial";
     if (skin.bonusSteps())
       names << "Headbanging" << "Caramelldansen";
+    if (skin.dashWave())
+      names << "Dash Wave";
     return names;
   }
   QLabel status;
@@ -1212,7 +1216,7 @@ int main(int argc, char **argv) {
       ui.selectSkin(cast[i].name);
       if (ui.danceNames().at(2) != "Jumpstyle")
         return 11;
-      const int styles = cast[i].bonusSteps() ? 9 : cast[i].industrialSteps ? 7
+      const int styles = cast[i].dashWave() ? 10 : cast[i].bonusSteps() ? 9 : cast[i].industrialSteps ? 7
                           : cast[i].armSteps ? 6 : 4;
       if (cast[i].bonusSteps() && ui.danceNames().size() != styles)
         return 44;
@@ -1301,18 +1305,38 @@ int main(int argc, char **argv) {
     for (int bpm : {95, 132, 180}) {
       Beat sample;
       sample.motion = Motion::Dance;
+      sample.bpm = bpm;
       int previous = -1, changes = 0;
       for (int i = 0; i < 4 * 3600 / bpm; ++i) {
         sample.songBeat = i * bpm / 3600.;
         int key = bonusDance(sample, 7).frame - 143;
         if (sample.songBeat - int(sample.songBeat) < .05 && key != 0 && key != 4)
           return 44;
+        if (bpm >= 160 && (key == 2 || key == 3 || key == 5 || key == 6))
+          return 53;
         if (key != previous)
           ++changes;
         previous = key;
       }
       if (changes < 16)
         return 45;
+    }
+    {
+      Beat sample;
+      QSet<int> poses;
+      for (auto mode : {Motion::Rest, Motion::Sway, Motion::Dance}) {
+        sample.motion = mode;
+        for (int i = 0; i < 128; ++i) {
+          sample.songBeat = i / 4.;
+          auto step = dashWave(sample);
+          if (step.frame < 175 || step.frame >= 199 || step.slide || step.lift ||
+              (mode == Motion::Rest && step.frame >= 183))
+            return 54;
+          poses.insert(step.frame);
+        }
+      }
+      if (poses.size() != 24)
+        return 55;
     }
     // Optional turn library and spin frequency, even in an art-free build.
     {

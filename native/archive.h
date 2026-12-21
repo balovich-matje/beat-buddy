@@ -41,7 +41,8 @@ inline bool read(const QString &path, Skin &skin) {
   in >> magic >> count >> next.scale;
   if (magic != 0x42425031 ||
       (count != 31 && count != 63 && count != 79 && count != 95 &&
-       count != 111 && count != 127 && count != 143 && count != 159 && count != 175) ||
+       count != 111 && count != 127 && count != 143 && count != 159 && count != 175 &&
+       count != 199) ||
       !(next.scale >= .5 && next.scale <= 1.5))
     return false;
   auto block = [&](quint32 limit) {
