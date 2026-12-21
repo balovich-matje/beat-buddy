@@ -2,6 +2,22 @@
 #include <cstdio>
 
 int main() {
+  // A loud start and short echo precede a softer repeating pattern.
+  // Neither should keep the clock on the intro's shorter interval.
+  Pulse intro;
+  for (int i = 0; i < 300; ++i) {
+    double onset = i == 35 ? .38 : i == 40 ? .12 : 0.;
+    if (i == 55)
+      onset = .07;
+    if (i >= 100 && (i - 100) % 23 == 0)
+      onset = .06;
+    intro.advance(onset, onset);
+    if (intro.bpm() > 140)
+      return 5;
+  }
+  if (std::abs(intro.bpm() - 130) > 2)
+    return 6;
+
   Pulse pulse;
   // Start at 150 BPM, lose the kick for seven seconds with a few
   // isolated louder sounds, then change to a real 100 BPM pattern.

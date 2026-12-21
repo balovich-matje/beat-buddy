@@ -1249,13 +1249,31 @@ int main(int argc, char **argv) {
       if (keys.size() != (skin.industrialFootwork() ? 48 : skin.industrialSteps ? 32 : 16))
         return 31;
     }
+    // Each headbang should already be down at the beat, then rise,
+    // swing back and snap down again without skipping a stage.
+    for (int bpm : {95, 132, 180}) {
+      Beat sample;
+      sample.motion = Motion::Dance;
+      int previous = -1, changes = 0;
+      for (int i = 0; i < 4 * 3600 / bpm; ++i) {
+        sample.songBeat = i * bpm / 3600.;
+        int key = bonusDance(sample, 7).frame - 143;
+        if (sample.songBeat - int(sample.songBeat) < .05 && key != 0 && key != 4)
+          return 44;
+        if (key != previous)
+          ++changes;
+        previous = key;
+      }
+      if (changes < 16)
+        return 45;
+    }
     // Check both generations even in builds without bundled art.
     for (int count : {143, 159}) {
       QSet<int> bonus, accents;
       Beat test;
       test.motion = Motion::Dance;
-      for (int tick = 0; tick < 512; ++tick) {
-        test.songBeat = tick / 4.;
+      for (int tick = 0; tick < 1024; ++tick) {
+        test.songBeat = tick / 8.;
         auto mix = freestyle(test, count);
         if (mix.frame < 31 || mix.frame >= count || std::abs(mix.slide) > .096)
           return 41;

@@ -237,8 +237,15 @@ inline Step bonusDance(const Beat &music, int dance) {
     static constexpr int whip[] = {0, 1, 2, 3, 0, 1, 2, 3,
                                    4, 5, 6, 3, 4, 1, 7, 3};
     static constexpr int nod[] = {1, 7, 5, 7};
+    // Lead the hit slightly, then give the rise and backswing more time
+    // than the final snap down. Keep the softer nod on the same clock.
+    double cycle = b + .035;
+    int beat = int(cycle);
+    double phase = cycle - beat;
+    int stage = phase < .22 ? 0 : phase < .52 ? 1 : phase < .82 ? 2 : 3;
     int key = quiet ? (int(b) % 2 ? 7 : 1)
-                    : strong ? whip[int(b * 4) % 16] : nod[int(b * 2) % 4];
+                    : strong ? whip[(beat % 4) * 4 + stage]
+                             : nod[int(b * 2) % 4];
     return {143 + key, false, 0., 0.};
   }
   // Open hands, flap, cross center and settle into the opposite hip.

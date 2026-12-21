@@ -16,6 +16,7 @@ class Pulse {
   int count = 0, sinceUpdate = 0;
   double tempo = 125, position = 0, correction = 0;
   bool locked = false;
+  int silence = hz, settling = 0;
   int candidate = 0, votes = 0;
   std::array<double, maxBpm - minBpm + 1> support{};
 
@@ -125,7 +126,17 @@ public:
     if (count == capacity)
       std::move(weight.begin() + 1, weight.end(), weight.begin());
     weight[std::min(count, capacity - 1)] = accent;
-    onset[std::min(count, capacity - 1)] = attack;
+    // The first level jump after silence can dominate several seconds of
+    // correlation. Keep it for phase, but let repeated sounds set the tempo.
+    if (attack > .001) {
+      if (!locked && silence >= hz && attack > .25)
+        settling = 7; // 140 ms, shorter than half a beat at 180 BPM.
+      silence = 0;
+    } else if (silence < hz)
+      ++silence;
+    onset[std::min(count, capacity - 1)] = settling ? 0 : attack;
+    if (settling)
+      --settling;
     count = std::min(capacity, count + 1);
     position += (tempo / 60 + correction) * elapsed;
     target -= correction * elapsed;
