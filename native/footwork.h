@@ -277,7 +277,7 @@ struct HeadbangClock {
   Motion motion = Motion::Rest;
   Beat advance(Beat music) {
     const double input = music.songBeat, delta = input - last;
-    const bool strong = music.drop || music.motion == Motion::Dance;
+    const bool strong = music.drop || music.motion == Motion::Dance || music.bassPulse;
     const int before = int(phase + .035);
     const bool reset = last < 0 || delta < 0 || delta > 1 || tempo <= 0;
     if (reset) {
@@ -313,7 +313,7 @@ struct WaveClock {
     if (b < last || b - last > 2)
       *this = {};
     last = b;
-    if (music.motion == Motion::Dance || music.drop) {
+    if (music.motion == Motion::Dance || music.drop || music.bassPulse) {
       if (start < 0 || b - lastStrong >= 8) {
         start = std::floor(b);
         ++section;

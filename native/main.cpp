@@ -1315,6 +1315,31 @@ int main(int argc, char **argv) {
       if (keys.size() != (skin.industrialFootwork() ? 48 : skin.industrialSteps ? 32 : 16))
         return 31;
     }
+    // At low playback levels, sustained rhythmic bass should still
+    // start both routines. A steady tone or treble alone should not.
+    {
+      Meter meter;
+      QVector<float> pcm(96000);
+      for (double gain : {.02, .08}) {
+        for (int kind : {0, 1, 2}) {
+          meter.reset();
+          for (int i = 0; i < pcm.size(); ++i) {
+            double t = i / 48000.;
+            double pulse = i % 24000 < 12000 ? 1. : .25;
+            pcm[i] = gain * (kind == 1 ? 1. : pulse) *
+                     std::sin(6.283185307 * (kind == 2 ? 2000 : 60) * t);
+          }
+          meter.feed(pcm.constData(), pcm.size(), 1, 48000);
+          auto sample = meter.read();
+          if (sample.bassPulse != (kind == 0) ||
+              sample.motion == Motion::Dance ||
+              (WaveClock{}.advance(sample) >= 0) != sample.bassPulse ||
+              (HeadbangClock{}.advance(sample).motion == Motion::Dance) !=
+                  sample.bassPulse)
+            return 59;
+        }
+      }
+    }
     // Weak four-against-three accents must not trigger hardcore whips.
     {
       HeadbangClock clock;
