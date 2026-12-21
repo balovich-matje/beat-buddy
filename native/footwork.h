@@ -270,26 +270,85 @@ inline Step footwork(const Beat &music, int dance, bool extended,
   return {31 + (cue < 0 ? -cue - 1 : cue), cue < 0, slide, lift};
 }
 
-// Planted shoulder roll, hip accents and arm phrases. No travel.
-// Keep the same beat grid across intensity changes.
-inline Step dashWave(const Beat &music) {
-  const double b = music.songBeat;
-  if (music.motion == Motion::Rest && !music.drop)
-    return {175 + int(b * 2) % 8, false, 0., 0.};
-  if (music.motion == Motion::Sway && !music.drop) {
-    static constexpr int sway[] = {0, 1, 2, 3, 4, 5, 6, 7,
-                                   8, 9, 10, 11, 12, 13, 14, 15};
-    return {175 + sway[int(b * 2) % 16], false, 0., 0.};
+// Quiet syncopation can look like four hits over three established beats.
+// Keep a separate headbang phase so the other dancers still use the raw grid.
+struct HeadbangClock {
+  double last = -1, phase = 0, tempo = 0;
+  Motion motion = Motion::Rest;
+  Beat advance(Beat music) {
+    const double input = music.songBeat, delta = input - last;
+    const bool strong = music.drop || music.motion == Motion::Dance;
+    const int before = int(phase + .035);
+    const bool reset = last < 0 || delta < 0 || delta > 1 || tempo <= 0;
+    if (reset) {
+      phase = input;
+      tempo = music.bpm;
+    } else if (!strong && std::abs(music.bpm / tempo - 4. / 3.) < .045) {
+      phase += delta * tempo / music.bpm;
+    } else {
+      tempo = music.bpm;
+      phase += delta;
+      // Rejoin on the nearest beat without skipping a recovery frame.
+      phase += std::clamp(std::remainder(input - phase, 1.), -.15 * delta,
+                          .15 * delta);
+    }
+    last = input;
+    if (reset || int(phase + .035) != before)
+      motion = strong ? Motion::Dance : music.motion;
+    music.songBeat = phase;
+    music.bpm = tempo;
+    music.motion = motion;
+    music.drop = false;
+    return music;
   }
-  // Land the deepest hip shift or raised fist on a beat. Return via
-  // the same shoulder before changing sides.
+};
+
+// Count sustained dance sections, not individual kick transients. A short
+// dip keeps the current phrase, a full breakdown sets up a new entrance.
+struct WaveClock {
+  double start = -1, lastStrong = -1, last = -1;
+  int section = -1;
+  int advance(const Beat &music) {
+    const double b = music.songBeat;
+    if (b < last || b - last > 2)
+      *this = {};
+    last = b;
+    if (music.motion == Motion::Dance || music.drop) {
+      if (start < 0 || b - lastStrong >= 8) {
+        start = std::floor(b);
+        ++section;
+      }
+      lastStrong = b;
+    }
+    if (start < 0 || b - lastStrong >= 1)
+      return -1;
+    // Alternate the opening motif after a breakdown, then return to hips.
+    const int phrase = int(b - start) / 32;
+    if (section % 2)
+      return phrase % 3 == 0 ? 2 : 0;
+    return phrase % 2;
+  }
+};
+
+inline Step dashWave(const Beat &music, int motif) {
+  const int tick = int(music.songBeat * 4);
+  // A full shoulder circle takes two beats, tilting on alternate beats.
+  if (motif < 0)
+    return {175 + (tick + 2) % 8, false, 0., 0.};
   static constexpr int hips[] = {10, 11, 12, 13, 14, 15, 8, 9};
-  static constexpr int arms[] = {17, 18, 19, 16, 21, 20, 16, 19,
-                                 22, 23, 21, 20, 17, 18, 19, 16};
-  int tick = int(b * 4);
-  bool gesture = (int(b) / 4) % 4 == 2 || (music.drop && int(b) % 4 >= 2);
-  int pose = gesture ? arms[tick % 16] : hips[tick % 8];
-  return {175 + pose, gesture && (int(b) / 16) % 2 != 0, 0., 0.};
+  // Hold the arms through the beat and release through the same shoulder.
+  static constexpr int loose[] = {20, 20, 21, 20, 16, 19, 16, 20};
+  static constexpr int raised[] = {16, 17, 18, 19, 23, 22, 21, 16};
+  if (!motif)
+    return {175 + hips[tick % 8], false, 0., 0.};
+  int key = (motif == 1 ? loose : raised)[(tick / 2) % 8];
+  return {175 + key, (tick / 16) % 2 != 0, 0., 0.};
+}
+
+// Stateless gallery preview.
+inline Step dashWave(const Beat &music) {
+  return dashWave(music, music.motion == Motion::Dance || music.drop
+                             ? int(music.songBeat / 4) % 3 : -1);
 }
 
 // All offsets share the song clock. Land the downward whip and each hip
@@ -301,7 +360,6 @@ inline Step bonusDance(const Beat &music, int dance) {
   if (dance == 7) {
     static constexpr int whip[] = {0, 1, 2, 3, 0, 1, 2, 3,
                                    4, 5, 6, 3, 4, 1, 7, 3};
-    static constexpr int nod[] = {1, 7, 5, 7};
     // Lead the hit slightly, then give the rise and backswing more time
     // than the final snap down. Keep the softer nod on the same clock.
     double cycle = b + .035;
@@ -310,13 +368,13 @@ inline Step bonusDance(const Beat &music, int dance) {
     int stage = phase < .22 ? 0 : phase < .52 ? 1 : phase < .82 ? 2 : 3;
     // At fast tempos keep the neck flexed. Pass through the same
     // halfway pose on the way up and down instead of arching back.
-    if (music.bpm >= 160 && !quiet) {
-      const int compact[] = {strong && beat % 4 >= 2 ? 4 : 0, 1, 7, 1};
+    if (music.bpm >= 160 && strong) {
+      const int compact[] = {beat % 4 >= 2 ? 4 : 0, 1, 7, 1};
       return {143 + compact[stage], false, 0., 0.};
     }
-    int key = quiet ? (int(b) % 2 ? 7 : 1)
+    int key = quiet ? (beat % 4 == 0 ? 1 : 7)
                     : strong ? whip[(beat % 4) * 4 + stage]
-                             : nod[int(b * 2) % 4];
+                             : (phase < .5 ? 1 : 7);
     return {143 + key, false, 0., 0.};
   }
   // Open hands, flap, cross center and settle into the opposite hip.
@@ -333,7 +391,7 @@ inline Step freestyle(const Beat &music, int frames) {
   bool quiet = music.motion == Motion::Rest && !music.drop;
   bool strong = music.motion == Motion::Dance || music.drop;
   if (frames == 199 && quiet && (beat / 4) % 2 == 0)
-    return dashWave(music);
+    return {175 + int(b * 2) % 8, false, 0., 0.};
   Step step = footwork(music, 1, true, true, frames >= 175);
   // Arrive on beat two, hold one beat for a hit, then ease into the
   // return glide. Keep the same travel curve across energy changes.

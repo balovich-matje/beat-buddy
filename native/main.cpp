@@ -113,6 +113,8 @@ static QPixmap dancerPixmap(const QPixmap &source, int pixels) {
 struct Overlay : QWidget {
   LockHint hint{this};
   ShuffleClock shuffleClock;
+  std::optional<Beat> headBeat;
+  int waveMotif = -1;
   std::optional<Beat> liveShuffleBeat;
   bool locked = false, selected = true;
   int ownDance = 0, ownFx = 8;
@@ -267,7 +269,10 @@ struct Overlay : QWidget {
         Beat music = rhythm;
         if (dance == 1 && liveShuffleBeat)
           music = *liveShuffleBeat;
-        auto step = danceStep(cast[skin], music, dance);
+        if (dance == 7 && headBeat)
+          music = *headBeat;
+        auto step = dance == 9 ? dashWave(music, waveMotif)
+                               : danceStep(cast[skin], music, dance);
         k = step.frame;
         flip ^= step.reverse;
         travel =
@@ -328,6 +333,8 @@ struct Studio : QWidget {
   QAudioBufferOutput buffers;
   Meter meter;
   LiveBeatDisplay displayBeat;
+  HeadbangClock headClock;
+  WaveClock waveClock;
   QSystemTrayIcon tray;
   QMenu menu;
   QList<Overlay *> dancers;
@@ -1030,8 +1037,16 @@ struct Studio : QWidget {
             displayBeat.advance(rhythm.songBeat, rhythm.bpm, now);
       } else
         displayBeat = {};
+      if (!rhythm.active) {
+        headClock = {};
+        waveClock = {};
+      }
+      const auto head = rhythm.active ? headClock.advance(rhythm) : rhythm;
+      const int wave = rhythm.active ? waveClock.advance(rhythm) : -1;
       const bool liveShuffle = live && rhythm.active;
       for (auto *d : dancers) {
+        d->headBeat = head;
+        d->waveMotif = wave;
         if (liveShuffle && d->danceStyle() == 1 && cast[d->skin].shuffleSteps)
           d->liveShuffleBeat = d->shuffleClock.advance(rhythm, now);
         else {
@@ -1300,6 +1315,30 @@ int main(int argc, char **argv) {
       if (keys.size() != (skin.industrialFootwork() ? 48 : skin.industrialSteps ? 32 : 16))
         return 31;
     }
+    // Weak four-against-three accents must not trigger hardcore whips.
+    {
+      HeadbangClock clock;
+      Beat sample;
+      sample.bpm = 132;
+      sample.motion = Motion::Sway;
+      clock.advance(sample);
+      sample.bpm = 176;
+      for (int tick = 1; tick <= 160; ++tick) {
+        sample.songBeat = tick / 10.;
+        auto held = clock.advance(sample);
+        int key = bonusDance(held, 7).frame - 143;
+        if (std::abs(held.songBeat - tick * .075) > .001 ||
+            (key != 1 && key != 7))
+          return 56;
+      }
+      sample.motion = Motion::Dance;
+      for (int tick = 161; tick <= 180; ++tick) {
+        sample.songBeat = tick / 10.;
+        auto fast = clock.advance(sample);
+        if (tick >= 171 && (fast.bpm != 176 || fast.motion != Motion::Dance))
+          return 57;
+      }
+    }
     // Each headbang should already be down at the beat, then rise,
     // swing back and snap down again without skipping a stage.
     for (int bpm : {95, 132, 180}) {
@@ -1337,6 +1376,22 @@ int main(int argc, char **argv) {
       }
       if (poses.size() != 24)
         return 55;
+    }
+    {
+      WaveClock clock;
+      Beat sample;
+      for (int tick = 0; tick < 4 * 176; ++tick) {
+        sample.songBeat = tick / 4.;
+        int beat = tick / 4;
+        sample.motion = beat < 64 || beat >= 80 ? Motion::Dance : Motion::Rest;
+        int motif = clock.advance(sample);
+        if (beat == 64)
+          continue; // Finish the preceding beat.
+        int expected = beat < 32 ? 0 : beat < 64 ? 1 : beat < 80 ? -1
+                                    : beat < 112 ? 2 : 0;
+        if (motif != expected)
+          return 58;
+      }
     }
     // Optional turn library and spin frequency, even in an art-free build.
     {
