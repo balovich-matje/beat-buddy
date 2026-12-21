@@ -110,7 +110,7 @@ inline Step armDance(const Beat &music, int dance,
 // Sheet rows: running man, heel/toe, jumpstyle, turn. Negative cues mirror
 // a pose using -(index + 1), so even pose zero can face either way.
 inline Step footwork(const Beat &music, int dance, bool extended,
-                     bool shuffleSteps = false) {
+                     bool shuffleSteps = false, bool turns = false) {
   const double b = music.songBeat;
   const int beat = int(b);
   const double phase = b - beat;
@@ -155,6 +155,31 @@ inline Step footwork(const Beat &music, int dance, bool extended,
                                   -43, -44, -41, -32, -11, -4,  -12, -29,
                                   -37, -35, 36,  34,  -38, -36, 37,  31};
   const bool freestyleKick = dance == 0 && (beat / 4) % 4 == 2;
+  if (turns && dance == 2) {
+    // One beat per row. Turn through profile before showing the back,
+    // then unwind through the opposite shoulder. Keep quiet steps planted.
+    static constexpr int paths[][4] = {
+        {8, 9, 10, 31}, {29, 30, 28, 11}, {32, 33, 34, 35},
+        {36, 37, 38, 39}, {42, 40, 41, 43}, {136, 137, 138, 139},
+        {140, 141, 142, 143}, {44, 45, 46, 47}, {132, 133, 134, 135},
+        {130, 129, 128, 131}, {143, 141, 140, 31}};
+    static constexpr int sequence[] = {
+        0, 1, 5, 2, 3, 4, 0, 5, 6, 7, 8, 9, 10, 1, 2, 3,
+        5, 4, 2, 0, 6, 9, 7, 10, 3, 1, 0, 4, 5, 2, 1, 3};
+    static constexpr int light[] = {10, 31, 36, 39, 38, 35, 137, 139};
+    int slot = beat % 32;
+    int path = sequence[slot];
+    int pose = strong ? paths[path][tick % 4]
+                      : light[(quiet ? beat : tick / 2) % 8];
+    bool reverse = (beat / 32) % 2;
+    if ((slot >= 12 && slot < 20) || slot >= 23)
+      reverse = !reverse;
+    double height = quiet ? .005 : !strong ? .015 : music.drop ? .07 : .04;
+    // Scissor switches and tucks peak while both feet are off the floor.
+    if (strong && (path == 4 || path == 6 || path == 7))
+      height += .04;
+    return {31 + pose, reverse, 0., height * pulse};
+  }
   if (dance == 1 && shuffleSteps) {
     // Four beats per row. Hold gestures through the quarter beat while
     // slide and lift continue at display cadence.
@@ -167,7 +192,11 @@ inline Step footwork(const Beat &music, int dance, bool extended,
         {55, 53, 61, 60, 63, 62, 6, 4}, {12, 13, 14, 24, 25, 26, -28, -14}};
     static constexpr int soft[] = {5, 4, 6, 7, 60, 61, 6, 4,
                                    7, 6, 5, 4, 55, 53, 6, 4};
-    cue = quiet ? soft[beat % 16] : shuffle[(beat / 4) % 8][(tick / 2) % 8];
+    int row = (beat / 4) % 8;
+    // Reserve the arms-out spin for the final bar of a 128-beat phrase.
+    if (turns && row == 7 && beat % 128 < 124)
+      row = (beat / 32) * 2;
+    cue = quiet ? soft[beat % 16] : shuffle[row % 8][(tick / 2) % 8];
     // Face into each glide. Reverse the next cycle's gestures as well.
     if (((beat + 2) / 4 + beat / 32) % 2)
       cue = -cue - 1;
@@ -261,7 +290,7 @@ inline Step freestyle(const Beat &music, int frames) {
   double phase = b - beat;
   bool quiet = music.motion == Motion::Rest && !music.drop;
   bool strong = music.motion == Motion::Dance || music.drop;
-  Step step = footwork(music, 1, true, true);
+  Step step = footwork(music, 1, true, true, frames >= 175);
   // Arrive on beat two, hold one beat for a hit, then ease into the
   // return glide. Keep the same travel curve across energy changes.
   double t = qBound(0., ((beat + 2) % 4 + phase - 1.) / 3., 1.);

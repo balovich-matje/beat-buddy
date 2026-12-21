@@ -15,6 +15,14 @@ import character as kit
 
 class CharacterTest(unittest.TestCase):
     def test_round_trip(self):
+        self.round_trip(False)
+
+    def test_turns(self):
+        self.round_trip(True)
+
+    def round_trip(self, turns):
+        files = kit.TURN_FILES if turns else kit.FILES
+        last = 22 if turns else 20
         with tempfile.TemporaryDirectory() as tmp, patch.object(kit, "ROOT", Path(tmp)):
             (kit.ROOT / "Characters").mkdir()
             work = kit.ROOT / ".build/art/test"
@@ -22,17 +30,19 @@ class CharacterTest(unittest.TestCase):
 
             def run(action, value="Test"):
                 args = ["character.py", action, "test", str(value)]
+                if turns and action != "extract":
+                    args.append("--turns")
                 with patch.object(sys, "argv", args), contextlib.redirect_stdout(io.StringIO()):
                     kit.main()
 
             run("prepare")
             index = json.loads((work / "frames.json").read_text())
-            self.assertEqual(len(index), 159)
-            self.assertEqual([entry["file"] for entry in index], kit.FILES)
+            self.assertEqual(len(index), 175 if turns else 159)
+            self.assertEqual([entry["file"] for entry in index], files)
             self.assertEqual([index[i]["sheet"] for i in (31, 63, 79, 95, 103, 111, 127, 143, 151)],
                              [5, 9, 11, 13, 14, 15, 17, 19, 20])
             # Unique solid test swatches make out-of-order cells observable.
-            for n in range(1, 21):
+            for n in range(1, last + 1):
                 sheet = Image.new("RGBA", (1026, 513) if n == 1 else (1024, 512))
                 for i, entry in enumerate(index):
                     if entry["sheet"] == n:
@@ -41,7 +51,7 @@ class CharacterTest(unittest.TestCase):
                         sheet.paste((i, 0, 0, 255), (x+70, y+25, x+186, y+231))
                         if i == 95:  # Asymmetric top, centered base.
                             sheet.paste((i, 0, 0, 255), (x+170, y+70, x+245, y+80))
-                if n == 20:
+                if n == last:
                     with self.assertRaises(FileNotFoundError):
                         run("build")
                     self.assertFalse(folder.exists())
@@ -56,7 +66,7 @@ class CharacterTest(unittest.TestCase):
             run("export")
             archive = work / "test.bbpack"
             run("extract", archive)
-            for i, file in enumerate(kit.FILES):
+            for i, file in enumerate(files):
                 with Image.open(work / "reference" / file) as im:
                     self.assertEqual(im.getpixel((256, 256))[0], i)
             (folder / "step127.png").write_bytes((folder / "step126.png").read_bytes())

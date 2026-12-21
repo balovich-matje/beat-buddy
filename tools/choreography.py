@@ -65,8 +65,18 @@ SHEETS = [
 ]
 
 
-def plan():
-    for number, (title, top, bottom) in enumerate(SHEETS, 1):
+TURN_SHEETS = [
+    ("Jumpstyle · back view",
+     "rear diagonal heel flick | knee bent | outward kick | crossed landing",
+     "back side kick | recoil | heel curl | narrow landing"),
+    ("Jumpstyle · diagonal and pivot",
+     "diagonal leg sweep | ankle cross | high twisting knee | plant",
+     "profile heel tap | rear quarter knee rise | back tuck | rear diagonal kick"),
+]
+
+
+def plan(turns=False):
+    for number, (title, top, bottom) in enumerate(SHEETS + (TURN_SHEETS if turns else []), 1):
         cells = top.split(" | ") + bottom.split(" | ")
         if len(cells) != 8:
             raise ValueError(title)

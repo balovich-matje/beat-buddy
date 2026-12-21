@@ -12,7 +12,8 @@ static Step danceStep(const Skin &skin, const Beat &music, int dance) {
     return bonusDance(music, dance);
   if (dance >= 4)
     return armDance(music, dance, skin.industrialFootwork());
-  return footwork(music, dance, skin.extendedSteps, skin.shuffleSteps);
+  return footwork(music, dance, skin.extendedSteps, skin.shuffleSteps,
+                  skin.jumpTurns());
 }
 
 QSettings *prefs;
@@ -111,7 +112,17 @@ struct Overlay : QWidget {
   LockHint hint{this};
   ShuffleClock shuffleClock;
   std::optional<Beat> liveShuffleBeat;
-  bool locked = false;
+  bool locked = false, selected = true;
+  int ownDance = 0, ownFx = 8;
+  int danceStyle() const {
+    int style = id ? ownDance : setting("dance");
+    const auto &s = cast[skin];
+    if ((style == 5 && !s.armSteps) || (style == 6 && !s.industrialSteps) ||
+        (style >= 7 && !s.bonusSteps()))
+      return 3;
+    return style;
+  }
+  int visualizer() const { return id ? ownFx : setting("fx", 8); }
   double dwell = -1;
   void reminder(QPoint cursor, double now) {
     QRect area = geometry().adjusted(width() / 4, height() / 8, -width() / 4,
@@ -162,7 +173,7 @@ struct Overlay : QWidget {
   void configure() {
     auto at = pos();
     bool shown = isVisible();
-    locked = setting("locked");
+    locked = !selected || setting("locked");
     hint.hide();
     dwell = -1;
     hover = drag = false;
@@ -224,7 +235,7 @@ struct Overlay : QWidget {
                                           flash > seconds() || drag);
     if (visible != isVisible())
       setVisible(visible);
-    if (locked)
+    if (locked && selected)
       reminder(QCursor::pos(), seconds());
     if (!rhythm.active) {
       if (!nap)
@@ -246,13 +257,9 @@ struct Overlay : QWidget {
     int k = setting("idle") == 2 ? (hover ? 27 : 7)
                                  : (int(now / 2) % 6 == 5 ? 7 : 6);
     if (rhythm.active) {
-      effect(p, rect(), setting("fx", 8), tint(),
+      effect(p, rect(), visualizer(), tint(),
              .29 + .06 * setting("radius", 1), rhythm);
-      int dance = setting("dance");
-      if ((dance == 5 && !cast[skin].armSteps) ||
-          (dance == 6 && !cast[skin].industrialSteps) ||
-          (dance >= 7 && !cast[skin].bonusSteps()))
-        dance = 3;
+      int dance = danceStyle();
       bool arms = dance >= 4 && cast[skin].armSteps;
       if (arms || (dance != 4 && cast[skin].hasFootwork)) {
         Beat music = rhythm;
@@ -323,6 +330,20 @@ struct Studio : QWidget {
   QMenu menu;
   QList<Overlay *> dancers;
   QComboBox target;
+  QCheckBox individual{"Apply dance and visualizer to this dancer only"};
+  void applyStyle(bool dance, int index) {
+    for (auto *d : dancers) {
+      if (individual.isChecked() && d != current())
+        continue;
+      if (!d->id)
+        prefs->setValue(dance ? "dance" : "fx", index);
+      else if (dance)
+        d->ownDance = index;
+      else
+        d->ownFx = index;
+    }
+    highlight();
+  }
   QStringList danceNames() {
     const auto &skin = cast[current()->skin];
     QStringList names{"Freestyle", "Shuffle",
@@ -382,8 +403,13 @@ struct Studio : QWidget {
       target.addItem(d->role() + " · " + cast[d->skin].name);
     target.setCurrentIndex(idx);
     target.setVisible(dancers.size() > 1);
-    if (setting("dance") >= danceNames().size())
-      prefs->setValue("dance", 3);
+    individual.setVisible(dancers.size() > 1);
+    for (auto *d : dancers) {
+      if (d->selected != (d == current())) {
+        d->selected = d == current();
+        d->configure();
+      }
+    }
     if (pageIndex == Dances && gallery.isVisible())
       browse(Dances);
     highlight();
@@ -436,6 +462,8 @@ struct Studio : QWidget {
       d->place(prefs->value("pos", d->pos()).toPoint(), d->screen());
     } else {
       d->skin = current()->skin;
+      d->ownDance = current()->danceStyle();
+      d->ownFx = current()->visualizer();
       d->place(current()->pos() - QPoint(d->width(), 0), current()->screen());
     }
     dancers << d;
@@ -487,7 +515,7 @@ struct Studio : QWidget {
     switch (action) {
     case 0: pauseOrResume(); break;
     case 1: toggleHidden(); break;
-    case 2: focus(0); break;
+    case 2: focus(current()->id); break;
     case 3: qApp->quit(); break;
     }
   }
@@ -526,8 +554,8 @@ struct Studio : QWidget {
                         : "Capture unavailable. Check output and permissions.");
   }
   void highlight() {
-    int selected = pageIndex == Dances       ? setting("dance")
-                   : pageIndex == Visualizer ? setting("fx", 8)
+    int selected = pageIndex == Dances       ? current()->danceStyle()
+                   : pageIndex == Visualizer ? current()->visualizer()
                                              : current()->skin;
     for (auto *card : cards)
       card->setChecked(card->property("idx").toInt() == selected);
@@ -568,13 +596,10 @@ struct Studio : QWidget {
       cards << btn;
       grid.addWidget(btn, row, col);
       connect(btn, &QPushButton::clicked, this, [this, page, i] {
-        if (page == Dances)
-          prefs->setValue("dance", i);
-        else if (page == Visualizer)
-          prefs->setValue("fx", i);
-        else
+        if (page == Characters)
           selectSkin(cast[i].name);
-        highlight();
+        else
+          applyStyle(page == Dances, i);
       });
     }
     highlight();
@@ -738,13 +763,17 @@ struct Studio : QWidget {
       });
     };
     layout->addWidget(&target);
+    target.setToolTip("Only the selected dancer accepts clicks and dragging.");
+    individual.setChecked(true);
+    individual.setToolTip("Uncheck to apply the next dance or visualizer choice to everyone.");
+    layout->addWidget(&individual);
     auto *r = row();
     auto *centerButton = btn(r, "Center", [this] { current()->center(); });
     btn(r, "Mirror", [this] {
       current()->mirror = !current()->mirror;
       refresh(target.currentIndex());
     });
-    connect(&target, &QComboBox::activated, this,
+    connect(&target, &QComboBox::currentIndexChanged, this,
             [this](int) { focus(current()->id); });
     auto *packs = new QHBoxLayout(&packFooter);
     packs->setContentsMargins(2, 4, 2, 0);
@@ -965,7 +994,7 @@ struct Studio : QWidget {
         qMin(604, screen()->availableGeometry().height() - 64));
     shell->setSizeConstraint(QLayout::SetFixedSize);
     tray.setIcon(QIcon(cast.first().frames[0]));
-    menu.addAction("Options", this, [this] { focus(0); });
+    menu.addAction("Options", this, [this] { focus(current()->id); });
     menu.addAction("Listen / stop", this, [this] { listen(); });
     menu.addAction("Pause / Resume", this, [this] { pauseOrResume(); });
     menu.addAction("Hide / Show", this, [this] { toggleHidden(); });
@@ -973,7 +1002,7 @@ struct Studio : QWidget {
     tray.setContextMenu(&menu);
     connect(&tray, &QSystemTrayIcon::activated, this, [this](auto reason) {
       if (reason == QSystemTrayIcon::Trigger)
-        focus(0);
+        focus(current()->id);
     });
     connect(qApp, &QGuiApplication::screenRemoved, this, [this] {
       for (auto *d : dancers)
@@ -997,9 +1026,9 @@ struct Studio : QWidget {
             displayBeat.advance(rhythm.songBeat, rhythm.bpm, now);
       } else
         displayBeat = {};
-      const bool liveShuffle = live && rhythm.active && setting("dance") == 1;
+      const bool liveShuffle = live && rhythm.active;
       for (auto *d : dancers) {
-        if (liveShuffle && cast[d->skin].shuffleSteps)
+        if (liveShuffle && d->danceStyle() == 1 && cast[d->skin].shuffleSteps)
           d->liveShuffleBeat = d->shuffleClock.advance(rhythm, now);
         else {
           d->liveShuffleBeat.reset();
@@ -1149,6 +1178,24 @@ int main(int argc, char **argv) {
     ui.add();
     if (ui.target.count() != 2 || ui.current()->id == 0)
       return 16;
+    auto *mainDancer = ui.dancers.first();
+    auto *copy = ui.current();
+    ui.individual.setChecked(false);
+    ui.applyStyle(true, 1);
+    ui.applyStyle(false, 8);
+    ui.individual.setChecked(true);
+    ui.applyStyle(true, 2);
+    ui.applyStyle(false, 3);
+    if (!mainDancer->locked || copy->locked || mainDancer->danceStyle() != 1 ||
+        mainDancer->visualizer() != 8 || copy->danceStyle() != 2 || copy->visualizer() != 3)
+      return 46;
+    ui.target.setCurrentIndex(0);
+    if (mainDancer->locked || !copy->locked || !copy->windowFlags().testFlag(Qt::WindowTransparentForInput))
+      return 47;
+    ui.individual.setChecked(false);
+    ui.applyStyle(false, 7);
+    if (copy->visualizer() != 7 || copy->danceStyle() != 2)
+      return 48;
     ui.current()->mirror = true;
     for (int i = 0; i < effects.size(); i++) {
       prefs->setValue("fx", i);
@@ -1266,6 +1313,24 @@ int main(int argc, char **argv) {
       }
       if (changes < 16)
         return 45;
+    }
+    // Optional turn library and spin frequency, even in an art-free build.
+    {
+      Beat sample;
+      sample.motion = Motion::Dance;
+      QSet<int> jumpKeys;
+      int spin = 0, classic = 0;
+      for (int tick = 0; tick < 512; ++tick) {
+        sample.songBeat = tick / 4.;
+        int key = footwork(sample, 2, true, true, true).frame;
+        if (key < 31 || key >= 175)
+          return 49;
+        jumpKeys.insert(key);
+        spin += footwork(sample, 1, true, true, true).frame == 43;
+        classic += footwork(sample, 1, true, true).frame == 43;
+      }
+      if (jumpKeys.size() != 40 || spin != 2 || classic != 8)
+        return 50;
     }
     // Check both generations even in builds without bundled art.
     for (int count : {143, 159}) {

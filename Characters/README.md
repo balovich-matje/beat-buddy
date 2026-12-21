@@ -52,3 +52,7 @@ Build creates `Characters/nova/pack.json` and 159 transparent sprites. It refuse
 Export validates all slots and writes `.build/art/nova/nova.bbpack`, replacing any previous export there. **Use BeatBuddy 0.10.0 or later for 159 frames.** For the 0.9.0 release use sheets 1–18 and append `--v09` to build, check and export with a separate slug. This creates a 143-frame pack without the final two dances. Test with `BeatBuddy --check --pack /absolute/path/to/nova.bbpack` using a character-free build, or import in the released app with **Characters → Import**. For a [native preview](../native/README.md) clean-build with `-DBEATBUDDY_BUNDLE_ART=ON` and select the local character. Avoid installing the same name twice.
 
 Review Freestyle, Shuffle, Jumpstyle, Groove, Dab, Tecktonik, Industrial, Headbanging and Caramelldansen at quiet, build-up and drop sections. Check fast turns, landings and pauses. Record provenance and permissions in the local character folder. Keep artwork, prompts, reference files and exported packs out of Git. Share only packs you have rights to distribute.
+
+### Optional Jumpstyle turns
+
+For builds supporting 175 frames, add `--turns` to prepare, build, check and export. Sheets 21 and 22 add rear and diagonal combinations. These packs also use a longer Shuffle cycle with one arms-out spin every 128 beats. Extract detects the format automatically. Use the default 159-frame workflow for compatibility with v0.10.0.

@@ -9,14 +9,15 @@ import tempfile
 import unicodedata
 from pathlib import Path
 
-from choreography import SHEETS, plan
+from choreography import plan
 
 ROOT = Path(__file__).resolve().parents[1]
 POSES = json.loads((ROOT / "Template/pack.json").read_text(encoding="utf8"))["poses"]
 BASE = [f"pose{i}.png" for i in range(28)] + ["poseDab.png", "poseEase.png", "poseCenter.png"]
-STEPS = [f"step{i}.png" for i in range(128)]
-FILES = BASE + STEPS
-COUNTS = (31, 63, 79, 95, 111, 127, 143, 159)
+STEPS = [f"step{i}.png" for i in range(144)]
+FILES = BASE + STEPS[:128]
+TURN_FILES = BASE + STEPS
+COUNTS = (31, 63, 79, 95, 111, 127, 143, 159, 175)
 LIMIT = 160 * 1024 * 1024
 
 
@@ -26,10 +27,13 @@ def validate_name(name):
         raise ValueError("Use a nonblank display name up to 256 UTF-8 bytes without control characters.")
 
 
-def prepare(work, name, design):
+def prepare(work, name, design, turns=False):
     index = []
-    for n, title, cells in plan():
-        _, first, second = SHEETS[n - 1]
+    for n, title, cells in plan(turns):
+        first = " | ".join(cells[:4])
+        second = " | ".join(cells[4:])
+        if len(cells) == 7:
+            second += " | spare relaxed pose"
         prompt = (
             f"Draw {name}. {design}\n{title}. One transparent PNG, 2048 by 1024, "
             "exactly four equal columns and two equal rows. Eight separate full-body "
@@ -42,7 +46,7 @@ def prepare(work, name, design):
             f"Top row left to right: {first}\nBottom row left to right: {second}\n")
         (work / f"{n}.txt").write_text(prompt, encoding="utf8")
         for slot, pose in enumerate(cells, 1):
-            index.append(dict(file=FILES[len(index)], sheet=n, cell=slot, pose=pose))
+            index.append(dict(file=TURN_FILES[len(index)], sheet=n, cell=slot, pose=pose))
         print(title, work / f"{n}.txt", "->", work / f"{n}.png")
     (work / "frames.json").write_text(json.dumps(index, indent=2), encoding="utf8")
 
@@ -61,7 +65,7 @@ def sheets(work, count, pixel_art=False):
     # Avoid softening the drawn pixel clusters during atlas conversion.
     filter_mode = Image.Resampling.NEAREST if pixel_art else Image.Resampling.LANCZOS
     cells = []
-    for n, title, poses in plan():
+    for n, title, poses in plan(count == 175):
         if len(cells) == count:
             break
         path = work / f"{n}.png"
@@ -143,7 +147,7 @@ def check(folder, work, slug, name, count, scale=1):
     previews = {bg: Image.new("RGB", (960, 120*((count+7)//8)), bg)
                 for bg in ("black", "white")}
     seen = {}
-    for i, file in enumerate(FILES[:count]):
+    for i, file in enumerate(TURN_FILES[:count]):
         path = folder / file
         if path.is_symlink() or path.stat().st_size > 2 * 1024 * 1024:
             raise ValueError(file)
@@ -171,13 +175,13 @@ def extract(path, work):
     dest = work / "reference"
     dest.mkdir()
     offset = 0
-    for n, _, poses in plan():
+    for n, _, poses in plan(len(frames) == 175):
         if offset == len(frames):
             break
         sheet = Image.new("RGBA", (2048, 1024))
         for i in range(len(poses)):
             data = frames[offset]
-            (dest / FILES[offset]).write_bytes(data)
+            (dest / TURN_FILES[offset]).write_bytes(data)
             with Image.open(io.BytesIO(data)) as im:
                 sheet.paste(im.convert("RGBA"), (512*(i%4), 512*(i//4)))
             offset += 1
@@ -191,7 +195,7 @@ def export(folder, work, name, count):
         staged = Path(tmp) / path.name
         with staged.open("wb") as f:
             f.write(struct.pack(">4sId", b"BBP1", count, 1.0))
-            for file in [None] + FILES[:count]:
+            for file in [None] + TURN_FILES[:count]:
                 data = name.encode() if file is None else (folder / file).read_bytes()
                 f.write(struct.pack(">I", len(data)))
                 f.write(data)
@@ -206,6 +210,7 @@ def main():
     parser.add_argument("slug")
     parser.add_argument("value", help="display name, or local .bbpack path for extract")
     parser.add_argument("--design", default="", help="character description for every prompt")
+    parser.add_argument("--turns", action="store_true", help="include optional Jumpstyle sheets 21 and 22")
     parser.add_argument("--legacy", action="store_true", help="check an old 31-frame toolkit pack")
     parser.add_argument("--v09", action="store_true", help="build, check or export a 143-frame pack for 0.9.0")
     parser.add_argument("--pixel-art", action="store_true",
@@ -215,7 +220,9 @@ def main():
         parser.error("--pixel-art applies only to build")
     if args.v09 and (args.action not in ("build", "check", "export") or args.legacy):
         parser.error("--v09 requires build, check or export without --legacy")
-    count = 143 if args.v09 else len(FILES)
+    if args.turns and (args.v09 or args.legacy or args.action == "extract"):
+        parser.error("--turns needs a full pack and is automatic for extract")
+    count = 143 if args.v09 else 175 if args.turns else len(FILES)
     if args.legacy and args.action != "check":
         parser.error("--legacy is only available for check")
     slug, name = args.slug, args.value
@@ -228,14 +235,14 @@ def main():
         return extract(Path(name), work)
     validate_name(name)
     if args.action == "prepare":
-        return prepare(work, name, args.design)
+        return prepare(work, name, args.design, args.turns)
     if args.action == "build":
         if folder.exists():
             parser.error("Pack exists. Use a fresh slug or back it up before rebuilding.")
         with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
             stage = Path(tmp) / "pack"
             stage.mkdir()
-            for file, im in zip(FILES[:count], sheets(work, count, args.pixel_art)):
+            for file, im in zip(TURN_FILES[:count], sheets(work, count, args.pixel_art)):
                 im.save(stage / file)
             (stage / "pack.json").write_text(json.dumps(manifest(slug, name, count), indent=2),
                                              encoding="utf8")
