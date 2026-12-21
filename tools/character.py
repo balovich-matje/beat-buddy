@@ -55,11 +55,13 @@ def manifest(slug, name, count, scale=1):
     return dict(version=1, poses=POSES, skins=[skin])
 
 
-def sheets(work):
+def sheets(work, count):
     from PIL import Image
     from sheet_check import validate
     cells = []
     for n, title, poses in plan():
+        if len(cells) == count:
+            break
         path = work / f"{n}.png"
         with Image.open(path, formats=["PNG"]) as sheet:
             w, h = sheet.size
@@ -216,7 +218,7 @@ def main():
         with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
             stage = Path(tmp) / "pack"
             stage.mkdir()
-            for file, im in zip(FILES[:count], sheets(work)):
+            for file, im in zip(FILES[:count], sheets(work, count)):
                 im.save(stage / file)
             (stage / "pack.json").write_text(json.dumps(manifest(slug, name, count), indent=2),
                                              encoding="utf8")
