@@ -45,6 +45,8 @@ python3 tools/character.py check nova "Nova"
 python3 tools/character.py export nova "Nova"
 ```
 
+For chunky pixel art, add `--pixel-art` to the build command to preserve hard edges during resizing. The default uses smooth scaling for illustrated sprites.
+
 Build creates `Characters/nova/pack.json` and 159 transparent sprites. It refuses to overwrite an existing directory. Review `black.png` and `white.png` in the prompt directory for halos, clipping, duplicate limbs, inconsistent scale and unstable feet. Back up and move the output folder before rebuilding corrected sheets. Use `check --legacy` only for old 31-frame toolkit folders.
 
 Export validates all slots and writes `.build/art/nova/nova.bbpack`, replacing any previous export there. **Use a current source build for 159 frames.** For the 0.9.0 release use sheets 1–18 and append `--v09` to build, check and export with a separate slug. This creates a 143-frame pack without the final two dances. Test with `BeatBuddy --check --pack /absolute/path/to/nova.bbpack` using a character-free build, or import in the released app with **+ Pack**. For a [native preview](../native/README.md) clean-build with `-DBEATBUDDY_BUNDLE_ART=ON` and select the local character. Avoid installing the same name twice.

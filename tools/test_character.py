@@ -46,6 +46,9 @@ class CharacterTest(unittest.TestCase):
                         run("build")
                     self.assertFalse(folder.exists())
                 sheet.save(work / f"{n}.png")
+            # Nearest-neighbor scaling preserves solid pixels at the boundary.
+            pixel = next(kit.sheets(work, 31, pixel_art=True))
+            self.assertEqual(set(pixel.getchannel("A").getdata()), {0, 255})
             run("build")
             with Image.open(folder / "step64.png") as dab:
                 soles = dab.getchannel("A").crop((0, 450, 512, 470)).point(lambda a: 255 if a > 45 else 0).getbbox()

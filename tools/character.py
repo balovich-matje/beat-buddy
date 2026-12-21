@@ -55,9 +55,11 @@ def manifest(slug, name, count, scale=1):
     return dict(version=1, poses=POSES, skins=[skin])
 
 
-def sheets(work, count):
+def sheets(work, count, pixel_art=False):
     from PIL import Image
     from sheet_check import validate
+    # Avoid softening the drawn pixel clusters during atlas conversion.
+    filter_mode = Image.Resampling.NEAREST if pixel_art else Image.Resampling.LANCZOS
     cells = []
     for n, title, poses in plan():
         if len(cells) == count:
@@ -81,7 +83,7 @@ def sheets(work, count):
                 min(min(460 / c.height, 486 / c.width) * s for c, s in cells))
     for index, (cell, size) in enumerate(cells):
         cell = cell.resize(tuple(round(d * scale / size) for d in cell.size),
-                           Image.Resampling.LANCZOS)
+                           filter_mode)
         canvas = Image.new("RGBA", (512, 512))
         left = (512 - cell.width) // 2
         # Dab through Caramelldansen share a planted pivot. Extended arms
@@ -206,7 +208,11 @@ def main():
     parser.add_argument("--design", default="", help="character description for every prompt")
     parser.add_argument("--legacy", action="store_true", help="check an old 31-frame toolkit pack")
     parser.add_argument("--v09", action="store_true", help="build, check or export a 143-frame pack for 0.9.0")
+    parser.add_argument("--pixel-art", action="store_true",
+                        help="build with nearest-neighbor sprite scaling")
     args = parser.parse_args()
+    if args.pixel_art and args.action != "build":
+        parser.error("--pixel-art applies only to build")
     if args.v09 and (args.action not in ("build", "check", "export") or args.legacy):
         parser.error("--v09 requires build, check or export without --legacy")
     count = 143 if args.v09 else len(FILES)
@@ -229,7 +235,7 @@ def main():
         with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
             stage = Path(tmp) / "pack"
             stage.mkdir()
-            for file, im in zip(FILES[:count], sheets(work, count)):
+            for file, im in zip(FILES[:count], sheets(work, count, args.pixel_art)):
                 im.save(stage / file)
             (stage / "pack.json").write_text(json.dumps(manifest(slug, name, count), indent=2),
                                              encoding="utf8")
