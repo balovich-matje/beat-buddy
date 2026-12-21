@@ -33,18 +33,23 @@ class CharacterTest(unittest.TestCase):
                              [5, 9, 11, 13, 14, 15, 17, 19, 20])
             # Unique solid test swatches make out-of-order cells observable.
             for n in range(1, 21):
-                sheet = Image.new("RGBA", (1024, 512))
+                sheet = Image.new("RGBA", (1026, 513) if n == 1 else (1024, 512))
                 for i, entry in enumerate(index):
                     if entry["sheet"] == n:
                         slot = entry["cell"] - 1
                         x, y = (slot % 4)*256, (slot // 4)*256
                         sheet.paste((i, 0, 0, 255), (x+70, y+25, x+186, y+231))
+                        if i == 95:  # Asymmetric top, centered base.
+                            sheet.paste((i, 0, 0, 255), (x+170, y+70, x+245, y+80))
                 if n == 20:
                     with self.assertRaises(FileNotFoundError):
                         run("build")
                     self.assertFalse(folder.exists())
                 sheet.save(work / f"{n}.png")
             run("build")
+            with Image.open(folder / "step64.png") as dab:
+                soles = dab.getchannel("A").crop((0, 450, 512, 470)).point(lambda a: 255 if a > 45 else 0).getbbox()
+                self.assertAlmostEqual((soles[0] + soles[2]) / 2, 256, delta=1)
             run("export")
             archive = work / "test.bbpack"
             run("extract", archive)

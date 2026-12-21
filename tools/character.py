@@ -65,23 +65,34 @@ def sheets(work, count):
         path = work / f"{n}.png"
         with Image.open(path, formats=["PNG"]) as sheet:
             w, h = sheet.size
-            if w != 2*h or w % 4 or w < 1024 or w > 4096:
+            if w != 2*h or w < 1024 or w > 4096:
                 raise ValueError(f"{path}: expected 2:1 sheet with square cells, 1024–4096 px wide")
             validate(sheet, 2, f"{path} {title}", len(poses))
-            size = w // 4
+            size = w / 4
             for i in range(len(poses)):
-                x, y = i % 4 * size, i // 4 * size
-                cell = sheet.crop((x, y, x+size, y+size)).convert("RGBA")
+                # Round each boundary exactly as sheet_check.validate does.
+                x, y = i % 4, i // 4
+                bounds = (x*w//4, y*h//2, (x+1)*w//4, (y+1)*h//2)
+                cell = sheet.crop(bounds).convert("RGBA")
                 cell.putalpha(cell.getchannel("A").point(lambda a: a if a > 45 else 0))
                 cells.append((cell.crop(cell.getbbox()), size))
     # Use a single scale in cell coordinates so crouches stay short.
     scale = min(410 * cells[0][1] / cells[0][0].height,
                 min(min(460 / c.height, 486 / c.width) * s for c, s in cells))
-    for cell, size in cells:
+    for index, (cell, size) in enumerate(cells):
         cell = cell.resize(tuple(round(d * scale / size) for d in cell.size),
                            Image.Resampling.LANCZOS)
         canvas = Image.new("RGBA", (512, 512))
-        canvas.alpha_composite(cell, ((512-cell.width)//2, 470-cell.height))
+        left = (512 - cell.width) // 2
+        # Dab through Caramelldansen share a planted pivot. Extended arms
+        # and trailing hair should not shift the boots across the floor.
+        if index >= len(BASE) + 64:
+            soles = cell.getchannel("A").crop((0, cell.height - 20, cell.width, cell.height))
+            bounds = soles.point(lambda a: 255 if a > 45 else 0).getbbox()
+            if bounds:
+                center = (bounds[0] + bounds[2]) // 2
+                left = max(3, min(509 - cell.width, 256 - center))
+        canvas.alpha_composite(cell, (left, 470-cell.height))
         yield canvas
 
 

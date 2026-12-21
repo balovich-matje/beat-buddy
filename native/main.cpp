@@ -1106,10 +1106,15 @@ int main(int argc, char **argv) {
       ui.selectSkin(cast[i].name);
       if (ui.danceNames().at(2) != "Jumpstyle")
         return 11;
-      for (int dance = 0; dance < 4; ++dance) {
+      const int styles = cast[i].bonusSteps() ? 9 : cast[i].industrialSteps ? 7
+                          : cast[i].armSteps ? 6 : 4;
+      if (cast[i].bonusSteps() && ui.danceNames().size() != styles)
+        return 44;
+      for (int dance = 0; dance < styles; ++dance) {
         prefs->setValue("dance", dance);
         for (int j = 0; j < 128; ++j) {
           rhythm.songBeat = j / 4.;
+          rhythm.bpm = j < 64 ? 95 : 135;
           rhythm.motion = j < 16   ? Motion::Rest
                           : j < 32 ? Motion::Sway
                                    : Motion::Dance;
