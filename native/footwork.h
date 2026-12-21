@@ -358,8 +358,8 @@ inline Step bonusDance(const Beat &music, int dance) {
   bool quiet = music.motion == Motion::Rest && !music.drop;
   bool strong = music.motion == Motion::Dance || music.drop;
   if (dance == 7) {
-    static constexpr int whip[] = {0, 1, 2, 3, 0, 1, 2, 3,
-                                   4, 5, 6, 3, 4, 1, 7, 3};
+    // Keep the arms down for the entire cycle. Keys 4–6 raise the
+    // hands and have no matching recovery for the compact motion.
     // Lead the hit slightly, then give the rise and backswing more time
     // than the final snap down. Keep the softer nod on the same clock.
     double cycle = b + .035;
@@ -369,11 +369,11 @@ inline Step bonusDance(const Beat &music, int dance) {
     // At fast tempos keep the neck flexed. Pass through the same
     // halfway pose on the way up and down instead of arching back.
     if (music.bpm >= 160 && strong) {
-      const int compact[] = {beat % 4 >= 2 ? 4 : 0, 1, 7, 1};
+      static constexpr int compact[] = {0, 1, 7, 1};
       return {143 + compact[stage], false, 0., 0.};
     }
     int key = quiet ? (beat % 4 == 0 ? 1 : 7)
-                    : strong ? whip[(beat % 4) * 4 + stage]
+                    : strong ? stage
                              : (phase < .5 ? 1 : 7);
     return {143 + key, false, 0., 0.};
   }

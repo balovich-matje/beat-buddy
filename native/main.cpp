@@ -1376,7 +1376,7 @@ int main(int argc, char **argv) {
         int key = bonusDance(sample, 7).frame - 143;
         if (sample.songBeat - int(sample.songBeat) < .05 && key != 0 && key != 4)
           return 44;
-        if (bpm >= 160 && (key == 2 || key == 3 || key == 5 || key == 6))
+        if ((key >= 4 && key <= 6) || (bpm >= 160 && (key == 2 || key == 3)))
           return 53;
         if (key != previous)
           ++changes;
@@ -1468,9 +1468,9 @@ int main(int argc, char **argv) {
           bonus.insert(key);
         }
       }
-      if (bonus.size() != 16 || !accents.contains(39) || !accents.contains(103) ||
+      if (bonus.size() != 12 || !accents.contains(39) || !accents.contains(103) ||
           !accents.contains(128) || !accents.contains(95) ||
-          (count == 159 && (!accents.contains(147) || !accents.contains(151))))
+          (count == 159 && (!accents.contains(143) || !accents.contains(151))))
         return 43;
     }
     auto sampleSkin = cast.last();
