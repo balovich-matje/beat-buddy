@@ -167,15 +167,29 @@ inline Step footwork(const Beat &music, int dance, bool extended,
         0, 1, 5, 2, 3, 4, 0, 5, 6, 7, 8, 9, 10, 1, 2, 3,
         5, 4, 2, 0, 6, 9, 7, 10, 3, 1, 0, 4, 5, 2, 1, 3};
     static constexpr int light[] = {10, 31, 36, 39, 38, 35, 137, 139};
+    // Two keys per beat for steady music. Follow the same turn landmarks
+    // as the faster sequence, with time to read each kick and recovery.
+    static constexpr int steady[][8] = {
+        {8, 9, 10, 31, 136, 137, 34, 35},      // profile to crossover
+        {36, 37, 42, 41, 8, 9, 138, 139},      // scissors and pivot prep
+        {140, 141, 44, 45, 132, 133, 130, 129}, // turn away
+        {143, 141, 29, 30, 32, 33, 38, 39},    // unwind and kick
+        {136, 137, 42, 40, 34, 35, 10, 9},
+        {140, 141, 128, 131, 46, 47, 143, 140},
+        {36, 37, 28, 11, 8, 9, 41, 43},
+        {138, 139, 32, 33, 29, 30, 38, 31}};
     int slot = beat % 32;
     int path = sequence[slot];
-    int pose = strong ? paths[path][tick % 4]
-                      : light[(quiet ? beat : tick / 2) % 8];
+    int pose = quiet ? light[beat % 8] : strong ? paths[path][tick % 4]
+                                              : steady[slot / 4][(tick / 2) % 8];
     bool reverse = (beat / 32) % 2;
     if ((slot >= 12 && slot < 20) || slot >= 23)
       reverse = !reverse;
     double height = quiet ? .005 : !strong ? .015 : music.drop ? .07 : .04;
     // Scissor switches and tucks peak while both feet are off the floor.
+    if (!strong && !quiet && (slot == 5 || slot == 14 || slot == 22 ||
+                              slot == 27 || slot == 29))
+      height += .025;
     if (strong && (path == 4 || path == 6 || path == 7))
       height += .04;
     return {31 + pose, reverse, 0., height * pulse};

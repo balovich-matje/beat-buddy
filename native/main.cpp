@@ -1331,6 +1331,20 @@ int main(int argc, char **argv) {
       }
       if (jumpKeys.size() != 40 || spin != 2 || classic != 8)
         return 50;
+      sample.motion = Motion::Sway;
+      QSet<int> steadyKeys;
+      int previous = -1;
+      for (int tick = 0; tick < 128; ++tick) {
+        sample.songBeat = tick / 4.;
+        int key = footwork(sample, 2, true, true, true).frame;
+        if (!jumpKeys.contains(key) || (tick % 2 && key != previous))
+          return 51;
+        steadyKeys.insert(key);
+        previous = key;
+      }
+      if (steadyKeys.size() < 32 || !steadyKeys.contains(31 + 8) ||
+          !steadyKeys.contains(31 + 132))
+        return 52;
     }
     // Check both generations even in builds without bundled art.
     for (int count : {143, 159}) {
