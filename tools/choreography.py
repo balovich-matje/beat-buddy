@@ -56,6 +56,12 @@ SHEETS = [
     ("Industrial · headbang and turning follow-through",
      "step fists at temples | reach up arch back | snap forward hair flying | recover bent slightly heel up",
      "cross step arms across chest | right profile punch | rear pivot arms wide hair trailing | open arms face left"),
+    ("Headbanging · planted feet, side view, hair follows the head",
+     "deep bow hair down | halfway up hair over face | arch back chin up | snap forward hair flying up",
+     "downward whip hands rock horns | rise fists up | arch back hands rock horns | relaxed nod"),
+    ("Caramelldansen · smiling, narrow feet, both palms beside head like bunny ears",
+     "hips left hands open | hips left wrists flap down | center hands open | soft knees leaning left",
+     "hips right hands open | hips right wrists flap down | center dip wrists down | soft knees leaning right"),
 ]
 
 

@@ -226,3 +226,81 @@ inline Step footwork(const Beat &music, int dance, bool extended,
   }
   return {31 + (cue < 0 ? -cue - 1 : cue), cue < 0, slide, lift};
 }
+
+// All offsets share the song clock. Land the downward whip and each hip
+// change on the beat; draw the recovery between hits.
+inline Step bonusDance(const Beat &music, int dance) {
+  double b = music.songBeat;
+  bool quiet = music.motion == Motion::Rest && !music.drop;
+  bool strong = music.motion == Motion::Dance || music.drop;
+  if (dance == 7) {
+    static constexpr int whip[] = {0, 1, 2, 3, 0, 1, 2, 3,
+                                   4, 5, 6, 3, 4, 1, 7, 3};
+    static constexpr int nod[] = {1, 7, 5, 7};
+    int key = quiet ? (int(b) % 2 ? 7 : 1)
+                    : strong ? whip[int(b * 4) % 16] : nod[int(b * 2) % 4];
+    return {143 + key, false, 0., 0.};
+  }
+  // Open hands, flap, cross center and settle into the opposite hip.
+  static constexpr int sway[] = {0, 1, 2, 7, 4, 5, 6, 3};
+  static constexpr int soft[] = {3, 2, 7, 6};
+  int key = quiet ? soft[int(b) % 4] : sway[int(b * 4) % 8];
+  return {151 + key, false, 0., 0.};
+}
+
+inline Step freestyle(const Beat &music, int frames) {
+  double b = music.songBeat;
+  int beat = int(b);
+  double phase = b - beat;
+  bool quiet = music.motion == Motion::Rest && !music.drop;
+  bool strong = music.motion == Motion::Dance || music.drop;
+  Step step = footwork(music, 1, true, true);
+  // Arrive on beat two, hold one beat for a hit, then ease into the
+  // return glide. Keep the same travel curve across energy changes.
+  double t = qBound(0., ((beat + 2) % 4 + phase - 1.) / 3., 1.);
+  double travel = .095 * ((beat + 2) / 4 % 2 ? -1 : 1) *
+                  std::cos(t * 3.14159265);
+  if (!quiet) {
+    enum Accent { Dab, Kick, Pop, Sweep, Lock, Whip, Sway, Cross };
+    static constexpr Accent accents[] = {
+        Dab, Kick, Pop, Sweep, Cross, Lock, Whip, Dab,
+        Kick, Sway, Sweep, Cross, Lock, Pop, Dab, Whip};
+    int bar = beat / 4;
+    Accent accent = accents[bar % 16];
+    if (frames < 159 && (accent == Whip || accent == Sway))
+      accent = accent == Whip ? Sweep : Pop;
+    if (!strong && (accent == Kick || accent == Cross || accent == Whip))
+      accent = Pop;
+    bool reverse = (bar + bar / 16) % 2;
+    int slot = beat % 4;
+    // Insert a single hit between two moving steps. Short lead-ins and
+    // releases connect the planted gestures to the running man.
+    if (accent == Dab && slot == 2) {
+      Beat hit = music;
+      hit.songBeat = (bar / 2 + bar / 16) % 2 + phase;
+      step = armDance(hit, 4);
+    } else if ((accent == Kick || accent == Cross) && slot == 2) {
+      static constexpr int kicks[][4] = {{8, 9, 29, 30}, {36, 34, 35, 38},
+                                        {42, 43, 41, 40}, {10, 9, 11, 31}};
+      int row = accent == Cross ? 1 : (bar / 2) % 4;
+      step = {31 + kicks[row][int(phase * 4)], reverse, 0.,
+              .028 * std::sin(phase * 3.14159265)};
+    } else if (accent == Whip && slot == 2) {
+      step = bonusDance(music, 7);
+      step.reverse = reverse;
+    } else if (accent == Sway && (slot == 1 || slot == 2)) {
+      step = bonusDance(music, 8);
+    } else if ((accent == Pop || accent == Sweep || accent == Lock) &&
+               (slot == 1 || slot == 2)) {
+      static constexpr int path[][4] = {
+          {47, 51, 52, 50}, {48, 49, 54, 47},       // groove
+          {127, 130, 128, 134}, {131, 132, 133, 134}, // Industrial
+          {103, 104, 105, 110}, {110, 107, 108, 104}}; // Tecktonik
+      int row = (accent == Pop ? 0 : accent == Sweep ? 2 : 4) +
+                (bar / 4 + bar / 16) % 2;
+      step = {path[row][(slot - 1) * 2 + int(phase * 2)], reverse, 0., 0.};
+    }
+  }
+  step.slide = travel;
+  return step;
+}

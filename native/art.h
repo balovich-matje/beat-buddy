@@ -10,7 +10,8 @@ struct Skin {
   bool shuffleSteps = false;
   bool armSteps = false;
   bool industrialSteps = false;
-  bool industrialFootwork() const { return frames.size() == 143; }
+  bool industrialFootwork() const { return frames.size() >= 143; }
+  bool bonusSteps() const { return frames.size() == 159; }
 };
 QList<Skin> cast;
 bool loadPack(QString dir) {
@@ -78,7 +79,7 @@ bool loadPack(QString dir) {
     if (value.toObject().contains("footwork")) {
       auto extra = value["footwork"].toArray();
       if (extra.size() != 32 && extra.size() != 48 && extra.size() != 64 &&
-          extra.size() != 80 && extra.size() != 96 && extra.size() != 112)
+          extra.size() != 80 && extra.size() != 96 && extra.size() != 112 && extra.size() != 128)
         return false;
       for (auto path : extra)
         if (!load(path.toString()))

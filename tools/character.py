@@ -14,9 +14,9 @@ from choreography import SHEETS, plan
 ROOT = Path(__file__).resolve().parents[1]
 POSES = json.loads((ROOT / "Template/pack.json").read_text(encoding="utf8"))["poses"]
 BASE = [f"pose{i}.png" for i in range(28)] + ["poseDab.png", "poseEase.png", "poseCenter.png"]
-STEPS = [f"step{i}.png" for i in range(112)]
+STEPS = [f"step{i}.png" for i in range(128)]
 FILES = BASE + STEPS
-COUNTS = (31, 63, 79, 95, 111, 127, 143)
+COUNTS = (31, 63, 79, 95, 111, 127, 143, 159)
 LIMIT = 160 * 1024 * 1024
 
 
@@ -170,13 +170,13 @@ def extract(path, work):
     print(name, scale, len(frames), "reference frames in", dest)
 
 
-def export(folder, work, name):
+def export(folder, work, name, count):
     path = work / (folder.name + ".bbpack")
     with tempfile.TemporaryDirectory(dir=work) as tmp:
         staged = Path(tmp) / path.name
         with staged.open("wb") as f:
-            f.write(struct.pack(">4sId", b"BBP1", len(FILES), 1.0))
-            for file in [None] + FILES:
+            f.write(struct.pack(">4sId", b"BBP1", count, 1.0))
+            for file in [None] + FILES[:count]:
                 data = name.encode() if file is None else (folder / file).read_bytes()
                 f.write(struct.pack(">I", len(data)))
                 f.write(data)
@@ -192,7 +192,11 @@ def main():
     parser.add_argument("value", help="display name, or local .bbpack path for extract")
     parser.add_argument("--design", default="", help="character description for every prompt")
     parser.add_argument("--legacy", action="store_true", help="check an old 31-frame toolkit pack")
+    parser.add_argument("--v09", action="store_true", help="build, check or export a 143-frame pack for 0.9.0")
     args = parser.parse_args()
+    if args.v09 and (args.action not in ("build", "check", "export") or args.legacy):
+        parser.error("--v09 requires build, check or export without --legacy")
+    count = 143 if args.v09 else len(FILES)
     if args.legacy and args.action != "check":
         parser.error("--legacy is only available for check")
     slug, name = args.slug, args.value
@@ -212,18 +216,18 @@ def main():
         with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
             stage = Path(tmp) / "pack"
             stage.mkdir()
-            for file, im in zip(FILES, sheets(work)):
+            for file, im in zip(FILES[:count], sheets(work)):
                 im.save(stage / file)
-            (stage / "pack.json").write_text(json.dumps(manifest(slug, name, 143), indent=2),
+            (stage / "pack.json").write_text(json.dumps(manifest(slug, name, count), indent=2),
                                              encoding="utf8")
-            check(stage, work, slug, name, 143)
+            check(stage, work, slug, name, count)
             stage.rename(folder)
         return
     if args.action == "check" and args.legacy:
         return check(folder, work, slug, name, 31)
-    check(folder, work, slug, name, 143)
+    check(folder, work, slug, name, count)
     if args.action == "export":
-        export(folder, work, name)
+        export(folder, work, name, count)
 
 
 if __name__ == "__main__":

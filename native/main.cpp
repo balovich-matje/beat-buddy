@@ -4,6 +4,16 @@
 #include <QtNetwork>
 #include <iostream>
 #include <optional>
+static Step danceStep(const Skin &skin, const Beat &music, int dance) {
+  if (dance == 0 && skin.industrialFootwork())
+    return freestyle(music, skin.frames.size());
+  if (dance >= 7 && skin.bonusSteps())
+    return bonusDance(music, dance);
+  if (dance >= 4)
+    return armDance(music, dance, skin.industrialFootwork());
+  return footwork(music, dance, skin.extendedSteps, skin.shuffleSteps);
+}
+
 QSettings *prefs;
 QString packDirectory() {
   return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation) +
@@ -214,16 +224,15 @@ struct Overlay : QWidget {
              .29 + .06 * setting("radius", 1), rhythm);
       int dance = setting("dance");
       if ((dance == 5 && !cast[skin].armSteps) ||
-          (dance == 6 && !cast[skin].industrialSteps))
+          (dance == 6 && !cast[skin].industrialSteps) ||
+          (dance >= 7 && !cast[skin].bonusSteps()))
         dance = 3;
       bool arms = dance >= 4 && cast[skin].armSteps;
       if (arms || (dance != 4 && cast[skin].hasFootwork)) {
         Beat music = rhythm;
         if (dance == 1 && liveShuffleBeat)
           music = *liveShuffleBeat;
-        auto step = arms ? armDance(music, dance, cast[skin].industrialFootwork())
-                         : footwork(music, dance, cast[skin].extendedSteps,
-                                    cast[skin].shuffleSteps);
+        auto step = danceStep(cast[skin], music, dance);
         k = step.frame;
         flip ^= step.reverse;
         travel =
@@ -305,6 +314,8 @@ struct Studio : QWidget {
       names << "Tecktonik";
     if (skin.industrialSteps)
       names << "Industrial";
+    if (skin.bonusSteps())
+      names << "Headbanging" << "Caramelldansen";
     return names;
   }
   QLabel status;
@@ -950,9 +961,7 @@ struct Studio : QWidget {
             bool flip = false;
             int key;
             if ((i >= 4 && skin.armSteps) || (i < 4 && skin.hasFootwork)) {
-              Step step = i >= 4 ? armDance(preview, i, skin.industrialFootwork())
-                                 : footwork(preview, i, skin.extendedSteps,
-                                            skin.shuffleSteps);
+              Step step = danceStep(skin, preview, i);
               key = step.frame;
               flip = step.reverse;
             } else
@@ -1105,8 +1114,7 @@ int main(int argc, char **argv) {
                           : j < 32 ? Motion::Sway
                                    : Motion::Dance;
           rhythm.drop = j >= 112;
-          auto step = footwork(rhythm, dance, cast[i].extendedSteps,
-                               cast[i].shuffleSteps);
+          auto step = danceStep(cast[i], rhythm, dance);
           if (step.frame < 31 || step.frame >= cast[i].frames.size() ||
               std::abs(step.slide) > .13 || ui.current()->grab().isNull())
             return 12;
@@ -1176,6 +1184,29 @@ int main(int argc, char **argv) {
       }
       if (keys.size() != (skin.industrialFootwork() ? 48 : skin.industrialSteps ? 32 : 16))
         return 31;
+    }
+    // Check both generations even in builds without bundled art.
+    for (int count : {143, 159}) {
+      QSet<int> bonus, accents;
+      Beat test;
+      test.motion = Motion::Dance;
+      for (int tick = 0; tick < 512; ++tick) {
+        test.songBeat = tick / 4.;
+        auto mix = freestyle(test, count);
+        if (mix.frame < 31 || mix.frame >= count || std::abs(mix.slide) > .096)
+          return 41;
+        accents.insert(mix.frame);
+        for (int mode : {7, 8}) {
+          int key = bonusDance(test, mode).frame;
+          if (key < 143 + 8 * (mode - 7) || key >= 151 + 8 * (mode - 7))
+            return 42;
+          bonus.insert(key);
+        }
+      }
+      if (bonus.size() != 16 || !accents.contains(39) || !accents.contains(103) ||
+          !accents.contains(128) || !accents.contains(95) ||
+          (count == 159 && (!accents.contains(147) || !accents.contains(151))))
+        return 43;
     }
     auto sampleSkin = cast.last();
     for (const auto &candidate : cast)
