@@ -27,6 +27,7 @@ static AudioObjectID tap, device;
 static AudioDeviceIOProcID proc;
 void desktops(void *view, bool all) {
   NSWindow *w = [(__bridge NSView *)view window];
+  w.hasShadow = NO;
   w.hidesOnDeactivate = NO;
   w.collectionBehavior = NSWindowCollectionBehaviorFullScreenAuxiliary |
                          (all ? NSWindowCollectionBehaviorCanJoinAllSpaces : 0);

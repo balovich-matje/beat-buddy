@@ -81,6 +81,31 @@ struct LockHint : QWidget {
   }
 };
 
+// Composite the shadow before painting onto the overlay. A window-level
+// shadow would also outline translucent visualizers such as Aura.
+static QPixmap dancerPixmap(const QPixmap &source, int pixels) {
+  QString key = QString("dancer-shadow/%1/%2").arg(source.cacheKey()).arg(pixels);
+  QPixmap result;
+  if (QPixmapCache::find(key, &result))
+    return result;
+
+  auto sprite = source.scaled(pixels, pixels, Qt::KeepAspectRatio,
+                              Qt::SmoothTransformation);
+  QGraphicsScene scene;
+  auto *shadow = new QGraphicsDropShadowEffect;
+  shadow->setOffset(0, pixels * .012);
+  shadow->setBlurRadius(pixels * .038);
+  shadow->setColor(QColor(0, 0, 0, 155));
+  scene.addPixmap(sprite)->setGraphicsEffect(shadow);
+  result = QPixmap(sprite.size());
+  result.fill(Qt::transparent);
+  QPainter painter(&result);
+  scene.render(&painter, result.rect(), sprite.rect());
+  painter.end();
+  QPixmapCache::insert(key, result);
+  return result;
+}
+
 struct Overlay : QWidget {
   LockHint hint{this};
   ShuffleClock shuffleClock;
@@ -110,7 +135,7 @@ struct Overlay : QWidget {
   std::function<void(QString)> play;
   Overlay(int i)
       : QWidget(nullptr, Qt::FramelessWindowHint | Qt::Tool |
-                             Qt::WindowDoesNotAcceptFocus),
+                             Qt::WindowDoesNotAcceptFocus | Qt::NoDropShadowWindowHint),
         id(i) {
 #ifdef Q_OS_MACOS
     setAttribute(Qt::WA_MacAlwaysShowToolWindow);
@@ -257,16 +282,7 @@ struct Overlay : QWidget {
       // Filter down to device pixels once per sprite and display size.
       // A single bilinear sample can lose fine outlines on small overlays.
       int pixels = qRound(int(h) * devicePixelRatioF() * cast[skin].scale);
-      if (pix.width() > pixels || pix.height() > pixels) {
-        QString key = QString("dancer/%1/%2").arg(pix.cacheKey()).arg(pixels);
-        QPixmap filtered;
-        if (!QPixmapCache::find(key, &filtered)) {
-          filtered = pix.scaled(pixels, pixels, Qt::KeepAspectRatio,
-                                Qt::SmoothTransformation);
-          QPixmapCache::insert(key, filtered);
-        }
-        pix = filtered;
-      }
+      pix = dancerPixmap(pix, pixels);
       p.drawPixmap(QRect(-size.width() / 2,
                          -size.height() - (k == 4 ? height() / 8 : 0),
                          size.width(), size.height()),
@@ -1270,6 +1286,19 @@ int main(int argc, char **argv) {
         if (!shuffleFrames.contains(i))
           return 26;
     }
+    // A sprite casts a soft shadow, while the rest of its canvas stays clear.
+    QPixmap square(128, 128);
+    square.fill(Qt::transparent);
+    {
+      QPainter paint(&square);
+      paint.fillRect(48, 48, 32, 32, Qt::white);
+    }
+    auto shaded = dancerPixmap(square, 128).toImage();
+    if (!ui.current()->windowFlags().testFlag(Qt::NoDropShadowWindowHint) ||
+        shaded.pixelColor(64, 64) != QColor(Qt::white) ||
+        shaded.pixelColor(64, 81).alpha() == 0 ||
+        shaded.pixelColor(64, 100).alpha() != 0)
+      return 45;
     auto *toggle = ui.findChild<QPushButton *>("lockPosition");
     auto *buddy = ui.current();
     buddy->show();
