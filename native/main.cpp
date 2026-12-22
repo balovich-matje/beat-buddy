@@ -1423,6 +1423,17 @@ int main(int argc, char **argv) {
           return 58;
       }
     }
+    {
+      WaveClock clock;
+      Beat sample;
+      for (int b = 0; b <= 44; ++b) {
+        sample.songBeat = b;
+        sample.bassPulse = b < 40 || b == 44;
+        int motif = clock.advance(sample);
+        if ((b == 39 && motif != 1) || (b == 44 && motif != 0))
+          return 61;
+      }
+    }
     // Optional turn library and spin frequency, even in an art-free build.
     {
       Beat sample;

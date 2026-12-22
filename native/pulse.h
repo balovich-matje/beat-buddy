@@ -17,6 +17,7 @@ class Pulse {
   double tempo = 125, position = 0, correction = 0;
   bool locked = false;
   int silence = hz, settling = 0;
+  int recovery = 0;
   int candidate = 0, votes = 0;
   std::array<double, maxBpm - minBpm + 1> support{};
 
@@ -91,9 +92,29 @@ class Pulse {
       tempo += .22 * (best - tempo);
     votes = 0;
 
-    // Prefer accents near the predicted phase. A strong recurring accent
-    // can pull it into alignment, at most 0.2 beats per second.
     double period = 60 * hz / tempo;
+    // After a bass entrance, look for two matching recent attacks.
+    // The six-second vote can still be dominated by the buildup.
+    if (recovery > 0 && aligned) {
+      double peak = 0, sum = 0, offset = 0;
+      for (int k = 0; k < period; ++k) {
+        int i = count - 1 - k, j = i - int(std::round(period));
+        const double previous =
+            std::max({weight[j - 1], weight[j], weight[j + 1]});
+        const double pair = std::min(weight[i], previous);
+        sum += pair;
+        if (pair > peak) {
+          peak = pair;
+          offset = k;
+        }
+      }
+      if (peak > 3 * sum / period) {
+        target = std::remainder((offset + 1) / period - position, 1.);
+        correction = std::clamp(target * 3., -tempo / 240., tempo / 240.);
+        return;
+      }
+    }
+    // Outside recovery, limit phase correction to 0.2 beats per second.
     double strongest = 0, error = 0;
     for (int offset = 0; offset < period; offset++) {
       double strength = 0;
@@ -120,6 +141,7 @@ class Pulse {
   }
 
 public:
+  void bassEntrance() { recovery = 3 * hz; }
   void advance(double attack, double accent, double elapsed = 1. / hz) {
     if (count == capacity)
       std::move(onset.begin() + 1, onset.end(), onset.begin());
@@ -138,6 +160,8 @@ public:
     if (settling)
       --settling;
     count = std::min(capacity, count + 1);
+    if (recovery)
+      --recovery;
     position += (tempo / 60 + correction) * elapsed;
     target -= correction * elapsed;
     correction *= .96;

@@ -43,6 +43,23 @@ int main() {
     }
   }
 
+  // A returning bass line is 140 ms behind the previous accents.
+  // Reacquire its phase without skipping a recovery or changing tempo.
+  Pulse returning;
+  for (int i = 0; i <= 607; ++i) {
+    const double accent = i < 500 ? i % 20 == 0 : i % 20 == 7;
+    if (i == 507)
+      returning.bassEntrance();
+    const double before = returning.beat();
+    returning.advance(accent, accent);
+    if (i >= 507 && (returning.beat() <= before ||
+                     returning.beat() - before > .063))
+      return 7;
+  }
+  if (std::abs(std::remainder(returning.beat() - .05, 1.)) > .05 ||
+      std::abs(returning.bpm() - 150) > 2)
+    return 8;
+
   // 96 ms audio batches, a 60-ish Hz display and the fastest supported
   // tempo. Every direction change should follow a release pose.
   LiveBeatDisplay display;

@@ -317,6 +317,10 @@ struct WaveClock {
       if (start < 0 || b - lastStrong >= 8) {
         start = std::floor(b);
         ++section;
+      } else if (music.bassPulse && b - lastStrong >= 2 && b - start >= 32) {
+        // A new kick phrase after a short break restarts the movement
+        // without counting a full breakdown.
+        start = std::floor(b);
       }
       lastStrong = b;
     }

@@ -129,7 +129,9 @@ class Meter {
   Beat state;
   // 20 ms bass RMS windows. Compare a full second against the preceding six.
   std::array<double, 350> history{};
-  std::array<double, 50> fullBand{};
+  std::array<double, 350> fullBand{};
+  double lastPulse = -10;
+  double priorMix = 0;
   double fullPower = 0, fullSum = 0, bassSquares = 0;
   int cursor = 0;
   double low = 0, power = 0, recent = 0, prior = 0, strong = 0;
@@ -142,6 +144,8 @@ public:
     heard.invalidate();
     history.fill(0);
     fullBand.fill(0);
+    lastPulse = -10;
+    priorMix = 0;
     fullPower = fullSum = bassSquares = 0;
     cursor = 0;
     low = power = recent = prior = strong = 0;
@@ -196,22 +200,31 @@ public:
       // hum alone cannot drive the stronger choreography.
       double full = std::sqrt(fullPower / n);
       fullPower = 0;
-      auto &old = fullBand[cursor % fullBand.size()];
+      const double old = fullBand[(cursor + 300) % fullBand.size()];
       fullSum += full - old;
-      old = full;
+      priorMix += old - fullBand[cursor];
+      fullBand[cursor] = full;
       bassSquares += rms * rms - outgoing * outgoing;
       prior += outgoing - history[cursor];
       recent += rms - outgoing;
       history[cursor] = rms;
       cursor = (cursor + 1) % history.size();
       double drive = recent / 50;
-      double mix = fullSum / fullBand.size();
+      double mix = fullSum / 50;
       // A sudden bass entrance after a buildup can qualify earlier.
       // Once dancing, tolerate softer kicks in the same phrase.
-      const bool surge = clock >= 7 && drive > 2 * prior / 300;
+      // Raising player volume alone also doubles the full-band level.
+      const bool surge = clock >= 7 && drive > 2 * prior / 300 &&
+                         drive * priorMix > 1.25 * mix * prior;
       const double ratio = state.bassPulse ? .44 : surge ? .50 : .66;
       state.bassPulse = clock >= 1 && mix > .002 && drive > mix * ratio &&
                         bassSquares / 50 > 1.04 * drive * drive;
+      if (state.bassPulse) {
+        // A brief dip between kicks should not reopen phase acquisition.
+        if (clock - lastPulse > 1. && clock > 3)
+          pulse.bassEntrance();
+        lastPulse = clock;
+      }
       strong = qMax(drive, strong * .99995);
       double threshold = qMax(.18, strong * .68);
       if (clock > 5 && clock - impact > 12 && drive > threshold &&
