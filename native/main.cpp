@@ -1385,7 +1385,7 @@ int main(int argc, char **argv) {
     }
     // Each headbang should already be down at the beat, then rise,
     // swing back and snap down again without skipping a stage.
-    for (int bpm : {95, 132, 180}) {
+    for (int bpm : {95, 128, 132, 159, 160, 180}) {
       Beat sample;
       sample.motion = Motion::Dance;
       sample.bpm = bpm;
@@ -1395,10 +1395,15 @@ int main(int argc, char **argv) {
         int key = bonusDance(sample, 7).frame - 143;
         if (sample.songBeat - int(sample.songBeat) < .05 && key != 0 && key != 4)
           return 44;
-        if ((key >= 4 && key <= 6) || (bpm >= 128 && (key == 2 || key == 3)))
+        if ((key >= 4 && key <= 6) || (bpm >= 128 && key == 2) ||
+            (bpm >= 160 && key == 3))
           return 53;
-        if (key != previous)
+        if (key != previous) {
+          static constexpr int rebound[] = {0, 1, 3, 7, 1};
+          if (bpm >= 128 && bpm < 160 && key != rebound[changes % 5])
+            return 66;
           ++changes;
+        }
         previous = key;
       }
       if (changes < 16)

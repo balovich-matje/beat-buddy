@@ -389,12 +389,17 @@ inline Step bonusDance(const Beat &music, int dance, bool singleAccent = false) 
     int beat = int(cycle);
     double phase = cycle - beat;
     int stage = phase < .22 ? 0 : phase < .52 ? 1 : phase < .82 ? 2 : 3;
-    // At dance tempos keep the neck flexed. Pass through the same
-    // halfway pose on the way up and down instead of arching back.
-    const bool shortSwing = !singleAccent && music.bpm >= 128 && music.bpm < 160;
-    if ((shortSwing || music.bpm >= 160) && strong) {
+    // Keep the same downstroke and lift. Let the hair follow through
+    // at the crest, then settle upright before folding forward again.
+    // Skip the deep arch (2), which reads as a second hit.
+    if (strong && !singleAccent && music.bpm >= 128 && music.bpm < 160) {
+      int key = phase < .28 ? 0 : phase < .47 ? 1 : phase < .66 ? 3
+                                : phase < .82 ? 7 : 1;
+      return {143 + key, false, 0., 0.};
+    }
+    if (strong && music.bpm >= 160) {
       static constexpr int compact[] = {0, 1, 7, 1};
-      return {143 + compact[shortSwing && phase < .28 ? 0 : stage], false, 0., 0.};
+      return {143 + compact[stage], false, 0., 0.};
     }
     // At fast tempos a three-beat hold looks frozen before the drop.
     // Alternate the two soft poses without introducing a full downstroke.
