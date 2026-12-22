@@ -1,0 +1,116 @@
+// Offline trace generator for tools/music_test.py. No speaker or capture
+// access.
+#include "plan.h"
+#include "routine.h"
+#include <cstdio>
+
+namespace {
+constexpr int rate = 48000, frameMs = 16, stride = rate * frameMs / 1000;
+struct Replay {
+  Skin skin;
+  LiveBeatDisplay display;
+  ShuffleClock shuffle;
+  WaveClock wave;
+  HeadbangClock head;
+  Replay() {
+    skin.frames.resize(199);
+    skin.hasFootwork = skin.extendedSteps = skin.shuffleSteps = skin.armSteps =
+        skin.industrialSteps = true;
+  }
+  void trace(Beat raw, int ms, double now, bool live) {
+    if (!raw.active) {
+      display = {};
+      wave = {};
+      head = {};
+      shuffle = {};
+    }
+    if (live && raw.active)
+      raw.beat = raw.songBeat = display.advance(raw.songBeat, raw.bpm, now);
+    auto h = raw.active ? head.advance(raw) : raw;
+    int motif = raw.active ? wave.advance(raw) : -2;
+    auto glide = live && raw.active ? shuffle.advance(raw, now) : raw;
+    if (ms < 0)
+      return;
+    std::printf("%d %.4f %.5f %d %d %.4f %.5f %d %d", ms, raw.bpm, raw.songBeat,
+                int(raw.motion), raw.drop, h.bpm, h.songBeat, int(h.motion),
+                motif);
+    for (int style = 0; style < 10; ++style) {
+      if (!raw.active) {
+        std::printf(" 6");
+        continue;
+      }
+      auto step = style == 9 ? dashWave(raw, motif)
+                             : danceStep(skin,
+                                         style == 1   ? glide
+                                         : style == 7 ? h
+                                                      : raw,
+                                         style);
+      if (step.frame < 0 || step.frame >= skin.frames.size() ||
+          !std::isfinite(step.slide) || !std::isfinite(step.lift))
+        qFatal("Invalid dance step");
+      std::printf(" %d", step.reverse ? -step.frame : step.frame);
+    }
+    std::puts("");
+  }
+};
+int fileTrace(const QString &path) {
+  Plan plan;
+  QEventLoop loop;
+  QObject::connect(&plan.decoder, &QAudioDecoder::finished, &loop,
+                   &QEventLoop::quit);
+  QObject::connect(&plan.decoder,
+                   qOverload<QAudioDecoder::Error>(&QAudioDecoder::error),
+                   &loop, [&] { loop.exit(2); });
+  QTimer::singleShot(120000, &loop, [&] { loop.exit(3); });
+  plan.open(QUrl::fromLocalFile(path));
+  if (loop.exec() || plan.period <= 0) {
+    qWarning() << "Unable to analyze file" << path
+               << plan.decoder.errorString();
+    return 1;
+  }
+  Replay replay;
+  for (int ms = 0; ms < plan.energy.size() * 10; ms += frameMs)
+    replay.trace(plan.at(ms, {}), ms, ms / 1000., false);
+  return 0;
+}
+} // namespace
+
+int main(int argc, char **argv) {
+  QApplication app(argc, argv);
+  auto args = app.arguments();
+  if (args.size() == 2)
+    return fileTrace(args[1]);
+  if (args.size() != 5)
+    return 2;
+  // Mono float32 PCM. Negative offsets warm up both clocks with the
+  // previous song. Positive offsets start cold in the middle of a song.
+  QFile file(args[1]);
+  if (!file.open(QIODevice::ReadOnly))
+    return 3;
+  int offset = args[2].toInt(), callback = args[3].toInt();
+  double gain = args[4].toDouble();
+  if (callback <= 0 || callback > 4800 ||
+      !file.seek(qMax(0, offset) * 48LL * 4))
+    return 4;
+  Replay replay;
+  Meter meter;
+  QVector<float> pcm(callback);
+  qint64 fed = 0;
+  for (int frame = 1;; ++frame) {
+    while (fed + callback <= qint64(frame) * stride) {
+      auto bytes = callback * sizeof(float);
+      if (file.read(reinterpret_cast<char *>(pcm.data()), bytes) !=
+          qint64(bytes))
+        return file.error() == QFileDevice::NoError ? 0 : 5;
+      // Gain zero selects a changing player volume, one level every 8s.
+      static constexpr double levels[] = {1., .2, .5, .05};
+      double volume = gain > 0 ? gain : levels[(fed / (8 * rate)) % 4];
+      for (float &v : pcm)
+        v *= volume;
+      meter.feed(pcm.data(), callback, 1, rate);
+      fed += callback;
+    }
+    if (fed)
+      replay.trace(meter.read(), offset + frame * frameMs, frame * .016, true);
+  }
+}

@@ -27,3 +27,5 @@ Open **Hotkeys** in Settings to edit, clear or restore shortcuts. Use a letter o
 Global shortcuts use macOS Carbon, Windows RegisterHotKey or X11 when built with X11 development headers and running on xcb. Other sessions, including native Wayland, use application shortcuts while BeatBuddy is active. The editor shows the current scope and unavailable bindings.
 
 With multiple dancers, choose the instance in Options. Only that dancer responds to mouse input, and the global lock still disables all interaction. By default dance and visualizer selections affect the selected instance. Uncheck the scope box to apply the next dance or visualizer choice to everyone. New dancers copy the current styles. Extras last for the session and the main dancer keeps its preferences across launches.
+
+See [silent music regression tests](MUSIC_TESTS.md) for local multi-track checks.

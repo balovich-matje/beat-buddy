@@ -41,3 +41,10 @@ add_test(NAME native-smoke COMMAND BeatBuddy --check)
 
 add_executable(BeatBuddyPulseTest native/pulse_test.cpp)
 add_test(NAME live-pulse COMMAND BeatBuddyPulseTest)
+
+# Optional offline QA tool. No media or character assets are bundled.
+add_executable(BeatBuddyReplay EXCLUDE_FROM_ALL native/replay.cpp)
+target_link_libraries(BeatBuddyReplay PRIVATE Qt6::Widgets Qt6::Multimedia)
+if(WIN32)
+  target_compile_definitions(BeatBuddyReplay PRIVATE NOMINMAX)
+endif()

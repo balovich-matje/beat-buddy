@@ -1,22 +1,10 @@
 #include "archive.h"
-#include "footwork.h"
+#include "routine.h"
 #include "plan.h"
 #include "hotkeys.h"
 #include <QtNetwork>
 #include <iostream>
 #include <optional>
-static Step danceStep(const Skin &skin, const Beat &music, int dance) {
-  if (dance == 0 && skin.industrialFootwork())
-    return freestyle(music, skin.frames.size());
-  if (dance == 9 && skin.dashWave())
-    return dashWave(music);
-  if (dance >= 7 && skin.bonusSteps())
-    return bonusDance(music, dance);
-  if (dance >= 4)
-    return armDance(music, dance, skin.industrialFootwork());
-  return footwork(music, dance, skin.extendedSteps, skin.shuffleSteps,
-                  skin.jumpTurns());
-}
 
 QSettings *prefs;
 QString packDirectory() {
