@@ -594,6 +594,9 @@ struct Studio : QWidget {
       btn->setIconSize(QSize(90, 86));
       if (page == Characters) {
         const auto &skin = cast[i];
+        // Reserve the same badge row on every card, including complete packs.
+        btn->setIconSize(QSize(90, 72));
+        btn->setStyleSheet("QToolButton { padding-top:14px; }");
         btn->setToolTip(skin.coverage());
         btn->setAccessibleDescription(skin.coverage());
         if (!skin.dashWave()) {
@@ -604,7 +607,6 @@ struct Studio : QWidget {
                               "font-weight:600; border:0; border-radius:5px; padding:1px 5px;");
           badge->adjustSize();
           badge->move((btn->width() - badge->width()) / 2, 4);
-          btn->setIconSize(QSize(90, 70));
         }
       }
       cards << btn;
@@ -1578,7 +1580,7 @@ int main(int argc, char **argv) {
     ui.browse(Studio::Characters);
     for (auto *card : ui.cards) {
       auto &skin = cast[card->property("idx").toInt()];
-      if (card->toolTip().isEmpty() ||
+      if (card->iconSize() != QSize(90, 72) || card->toolTip().isEmpty() ||
           bool(card->findChild<QLabel *>("incomplete")) == skin.dashWave())
         return 60;
     }
