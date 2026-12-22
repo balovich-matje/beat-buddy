@@ -1466,8 +1466,18 @@ int main(int argc, char **argv) {
           !steadyKeys.contains(31 + 132))
         return 52;
     }
-    // Check both generations even in builds without bundled art.
-    for (int count : {143, 159}) {
+    // Fast breaks keep a gentle nod. Full downstrokes wait for the drop.
+    for (int bpm : {132, 175}) {
+      Beat test;
+      test.bpm = bpm;
+      for (int beat = 0; beat < 8; ++beat) {
+        test.songBeat = beat;
+        if (bonusDance(test, 7).frame != (beat % (bpm == 175 ? 2 : 4) ? 150 : 144))
+          return 62;
+      }
+    }
+    // Check all pack generations even in builds without bundled art.
+    for (int count : {143, 159, 175, 199}) {
       QSet<int> bonus, accents;
       Beat test;
       test.motion = Motion::Dance;
@@ -1476,6 +1486,14 @@ int main(int argc, char **argv) {
         auto mix = freestyle(test, count);
         if (mix.frame < 31 || mix.frame >= count || std::abs(mix.slide) > .096)
           return 41;
+        for (auto motion : {Motion::Rest, Motion::Sway, Motion::Dance}) {
+          Beat sample = test;
+          sample.motion = motion;
+          int key = freestyle(sample, count).frame;
+          if ((key >= 43 && key <= 46) || (key >= 55 && key <= 58) ||
+              (key >= 151 && key <= 158))
+            return 63;
+        }
         accents.insert(mix.frame);
         for (int mode : {7, 8}) {
           int key = bonusDance(test, mode).frame;
@@ -1486,7 +1504,7 @@ int main(int argc, char **argv) {
       }
       if (bonus.size() != 12 || !accents.contains(39) || !accents.contains(103) ||
           !accents.contains(128) || !accents.contains(95) ||
-          (count == 159 && (!accents.contains(143) || !accents.contains(151))))
+          (count >= 159 && !accents.contains(143)))
         return 43;
     }
     auto sampleSkin = cast.last();

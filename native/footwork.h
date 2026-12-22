@@ -110,7 +110,8 @@ inline Step armDance(const Beat &music, int dance,
 // Sheet rows: running man, heel/toe, jumpstyle, turn. Negative cues mirror
 // a pose using -(index + 1), so even pose zero can face either way.
 inline Step footwork(const Beat &music, int dance, bool extended,
-                     bool shuffleSteps = false, bool turns = false) {
+                     bool shuffleSteps = false, bool turns = false,
+                     bool allowSpin = true) {
   const double b = music.songBeat;
   const int beat = int(b);
   const double phase = b - beat;
@@ -208,7 +209,7 @@ inline Step footwork(const Beat &music, int dance, bool extended,
                                    7, 6, 5, 4, 55, 53, 6, 4};
     int row = (beat / 4) % 8;
     // Reserve the arms-out spin for the final bar of a 128-beat phrase.
-    if (turns && row == 7 && beat % 128 < 124)
+    if (row == 7 && (!allowSpin || (turns && beat % 128 < 124)))
       row = (beat / 32) * 2;
     cue = quiet ? soft[beat % 16] : shuffle[row % 8][(tick / 2) % 8];
     // Face into each glide. Reverse the next cycle's gestures as well.
@@ -376,7 +377,10 @@ inline Step bonusDance(const Beat &music, int dance) {
       static constexpr int compact[] = {0, 1, 7, 1};
       return {143 + compact[stage], false, 0., 0.};
     }
-    int key = quiet ? (beat % 4 == 0 ? 1 : 7)
+    // At fast tempos a three-beat hold looks frozen before the drop.
+    // Alternate the two soft poses without introducing a full downstroke.
+    const int nodPeriod = music.bpm >= 160 ? 2 : 4;
+    int key = quiet ? (beat % nodPeriod == 0 ? 1 : 7)
                     : strong ? stage
                              : (phase < .5 ? 1 : 7);
     return {143 + key, false, 0., 0.};
@@ -396,21 +400,21 @@ inline Step freestyle(const Beat &music, int frames) {
   bool strong = music.motion == Motion::Dance || music.drop;
   if (frames == 199 && quiet && (beat / 4) % 2 == 0)
     return {175 + int(b * 2) % 8, false, 0., 0.};
-  Step step = footwork(music, 1, true, true, frames >= 175);
+  Step step = footwork(music, 1, true, true, frames >= 175, /*allowSpin=*/false);
   // Arrive on beat two, hold one beat for a hit, then ease into the
   // return glide. Keep the same travel curve across energy changes.
   double t = qBound(0., ((beat + 2) % 4 + phase - 1.) / 3., 1.);
   double travel = .095 * ((beat + 2) / 4 % 2 ? -1 : 1) *
                   std::cos(t * 3.14159265);
   if (!quiet) {
-    enum Accent { Dab, Kick, Pop, Sweep, Lock, Whip, Sway, Cross };
+    enum Accent { Dab, Kick, Pop, Sweep, Lock, Whip, Cross };
     static constexpr Accent accents[] = {
         Dab, Kick, Pop, Sweep, Cross, Lock, Whip, Dab,
-        Kick, Sway, Sweep, Cross, Lock, Pop, Dab, Whip};
+        Kick, Pop, Sweep, Cross, Lock, Pop, Dab, Whip};
     int bar = beat / 4;
     Accent accent = accents[bar % 16];
-    if (frames < 159 && (accent == Whip || accent == Sway))
-      accent = accent == Whip ? Sweep : Pop;
+    if (frames < 159 && accent == Whip)
+      accent = Sweep;
     if (!strong && (accent == Kick || accent == Cross || accent == Whip))
       accent = Pop;
     bool reverse = (bar + bar / 16) % 2;
@@ -430,8 +434,6 @@ inline Step freestyle(const Beat &music, int frames) {
     } else if (accent == Whip && slot == 2) {
       step = bonusDance(music, 7);
       step.reverse = reverse;
-    } else if (accent == Sway && (slot == 1 || slot == 2)) {
-      step = bonusDance(music, 8);
     } else if ((accent == Pop || accent == Sweep || accent == Lock) &&
                (slot == 1 || slot == 2)) {
       static constexpr int path[][4] = {
