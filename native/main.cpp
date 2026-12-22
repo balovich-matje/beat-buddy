@@ -1362,12 +1362,26 @@ int main(int argc, char **argv) {
           return 56;
       }
       sample.motion = Motion::Dance;
-      for (int tick = 161; tick <= 180; ++tick) {
+      for (int tick = 161; tick <= 240; ++tick) {
         sample.songBeat = tick / 10.;
         auto fast = clock.advance(sample);
-        if (tick >= 171 && (fast.bpm != 176 || fast.motion != Motion::Dance))
+        if (tick < 219 && fast.bpm != 132)
+          return 64;
+        if (tick >= 231 && (fast.bpm != 176 || fast.motion != Motion::Dance))
           return 57;
       }
+    }
+    // A kick arriving just after the grid can still make the first hit.
+    // A later accent must not turn a recovery into an extra downstroke.
+    for (double phase : {.07, .5}) {
+      HeadbangClock clock;
+      Beat sample;
+      sample.bpm = 132;
+      clock.advance(sample);
+      sample.songBeat = phase;
+      sample.kickEntrance = true;
+      if ((bonusDance(clock.advance(sample), 7).frame == 143) != (phase < .1))
+        return 65;
     }
     // Each headbang should already be down at the beat, then rise,
     // swing back and snap down again without skipping a stage.
@@ -1381,7 +1395,7 @@ int main(int argc, char **argv) {
         int key = bonusDance(sample, 7).frame - 143;
         if (sample.songBeat - int(sample.songBeat) < .05 && key != 0 && key != 4)
           return 44;
-        if ((key >= 4 && key <= 6) || (bpm >= 160 && (key == 2 || key == 3)))
+        if ((key >= 4 && key <= 6) || (bpm >= 128 && (key == 2 || key == 3)))
           return 53;
         if (key != previous)
           ++changes;

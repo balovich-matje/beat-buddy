@@ -275,16 +275,29 @@ inline Step footwork(const Beat &music, int dance, bool extended,
 // Keep a separate headbang phase so the other dancers still use the raw grid.
 struct HeadbangClock {
   double last = -1, phase = 0, tempo = 0;
+  double heldBeats = 0;
+  bool guarding = false;
   Motion motion = Motion::Rest;
   Beat advance(Beat music) {
     const double input = music.songBeat, delta = input - last;
     const bool strong = music.drop || music.motion == Motion::Dance || music.bassPulse;
     const int before = int(phase + .035);
     const bool reset = last < 0 || delta < 0 || delta > 1 || tempo <= 0;
+    // If the quiet section introduced a 4:3 subdivision, give the
+    // returning kick a few beats to confirm the faster grid.
+    const bool subdivision = !reset && std::abs(music.bpm / tempo - 4. / 3.) < .045;
+    if (!subdivision || !strong)
+      heldBeats = 0;
+    if (!subdivision)
+      guarding = false;
+    else if (!strong)
+      guarding = true;
+    else if (guarding)
+      heldBeats += delta;
     if (reset) {
       phase = input;
       tempo = music.bpm;
-    } else if (!strong && std::abs(music.bpm / tempo - 4. / 3.) < .045) {
+    } else if (guarding && heldBeats < 6) {
       phase += delta * tempo / music.bpm;
     } else {
       tempo = music.bpm;
@@ -296,6 +309,11 @@ struct HeadbangClock {
     last = input;
     if (reset || int(phase + .035) != before)
       motion = strong ? Motion::Dance : music.motion;
+    // Allow a newly heard kick just after the beat boundary to land
+    // immediately. Never restart a swing during recovery.
+    const double progress = phase + .035 - std::floor(phase + .035);
+    if (music.kickEntrance && tempo >= 128 && tempo < 160 && progress < .14)
+      motion = Motion::Dance;
     music.songBeat = phase;
     music.bpm = tempo;
     music.motion = motion;
@@ -358,7 +376,7 @@ inline Step dashWave(const Beat &music) {
 
 // All offsets share the song clock. Land the downward whip and each hip
 // change on the beat; draw the recovery between hits.
-inline Step bonusDance(const Beat &music, int dance) {
+inline Step bonusDance(const Beat &music, int dance, bool singleAccent = false) {
   double b = music.songBeat;
   bool quiet = music.motion == Motion::Rest && !music.drop;
   bool strong = music.motion == Motion::Dance || music.drop;
@@ -371,11 +389,12 @@ inline Step bonusDance(const Beat &music, int dance) {
     int beat = int(cycle);
     double phase = cycle - beat;
     int stage = phase < .22 ? 0 : phase < .52 ? 1 : phase < .82 ? 2 : 3;
-    // At fast tempos keep the neck flexed. Pass through the same
+    // At dance tempos keep the neck flexed. Pass through the same
     // halfway pose on the way up and down instead of arching back.
-    if (music.bpm >= 160 && strong) {
+    const bool shortSwing = !singleAccent && music.bpm >= 128 && music.bpm < 160;
+    if ((shortSwing || music.bpm >= 160) && strong) {
       static constexpr int compact[] = {0, 1, 7, 1};
-      return {143 + compact[stage], false, 0., 0.};
+      return {143 + compact[shortSwing && phase < .28 ? 0 : stage], false, 0., 0.};
     }
     // At fast tempos a three-beat hold looks frozen before the drop.
     // Alternate the two soft poses without introducing a full downstroke.
@@ -432,7 +451,7 @@ inline Step freestyle(const Beat &music, int frames) {
       step = {31 + kicks[row][int(phase * 4)], reverse, 0.,
               .028 * std::sin(phase * 3.14159265)};
     } else if (accent == Whip && slot == 2) {
-      step = bonusDance(music, 7);
+      step = bonusDance(music, 7, /*singleAccent=*/true);
       step.reverse = reverse;
     } else if ((accent == Pop || accent == Sweep || accent == Lock) &&
                (slot == 1 || slot == 2)) {

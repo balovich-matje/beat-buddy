@@ -115,6 +115,7 @@ struct Beat {
   double bpm = 0;
   double songBeat = 0; // Continuous across drop and quiet-mode overrides.
   bool active = false, drop = false, bassPulse = false;
+  bool kickEntrance = false;
 };
 class Meter {
   struct Band {
@@ -130,7 +131,7 @@ class Meter {
   // 20 ms bass RMS windows. Compare a full second against the preceding six.
   std::array<double, 350> history{};
   std::array<double, 350> fullBand{};
-  double lastPulse = -10;
+  double lastPulse = -10, lastEntrance = -10;
   double priorMix = 0;
   double fullPower = 0, fullSum = 0, bassSquares = 0;
   int cursor = 0;
@@ -144,7 +145,7 @@ public:
     heard.invalidate();
     history.fill(0);
     fullBand.fill(0);
-    lastPulse = -10;
+    lastPulse = lastEntrance = -10;
     priorMix = 0;
     fullPower = fullSum = bassSquares = 0;
     cursor = 0;
@@ -211,6 +212,13 @@ public:
       cursor = (cursor + 1) % history.size();
       double drive = recent / 50;
       double mix = fullSum / 50;
+      // A first kick can precede the sustained bass decision by a beat.
+      // Require two bass-heavy windows after a lean second. A broadband
+      // change in player volume alone should not qualify.
+      if (clock > 1 && mix > .002 && drive < .46 * mix && rms > .55 * full &&
+          std::min(rms, prevLow * prevLow) > drive * 4)
+        lastEntrance = clock;
+      state.kickEntrance = clock - lastEntrance < .08;
       // A sudden bass entrance after a buildup can qualify earlier.
       // Once dancing, tolerate softer kicks in the same phrase.
       // Raising player volume alone also doubles the full-band level.
