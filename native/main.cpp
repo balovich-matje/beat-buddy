@@ -604,6 +604,21 @@ struct Studio : QWidget {
       btn->setCursor(Qt::PointingHandCursor);
       btn->setProperty("idx", i);
       btn->setIconSize(QSize(90, 86));
+      if (page == Characters) {
+        const auto &skin = cast[i];
+        btn->setToolTip(skin.coverage());
+        btn->setAccessibleDescription(skin.coverage());
+        if (!skin.dashWave()) {
+          auto *badge = new QLabel("Incomplete", btn);
+          badge->setObjectName("incomplete");
+          badge->setAttribute(Qt::WA_TransparentForMouseEvents);
+          badge->setStyleSheet("background:#493719; color:#ffdc91; font-size:10px;"
+                              "font-weight:600; border:0; border-radius:5px; padding:1px 5px;");
+          badge->adjustSize();
+          badge->move((btn->width() - badge->width()) / 2, 4);
+          btn->setIconSize(QSize(90, 70));
+        }
+      }
       cards << btn;
       grid.addWidget(btn, row, col);
       connect(btn, &QPushButton::clicked, this, [this, page, i] {
@@ -1573,6 +1588,12 @@ int main(int argc, char **argv) {
       return 24;
     int compact = ui.width();
     ui.browse(Studio::Characters);
+    for (auto *card : ui.cards) {
+      auto &skin = cast[card->property("idx").toInt()];
+      if (card->toolTip().isEmpty() ||
+          bool(card->findChild<QLabel *>("incomplete")) == skin.dashWave())
+        return 60;
+    }
     if (ui.packFooter.isHidden() || ui.packFooter.findChildren<QPushButton *>().size() != 3)
       return 46;
     ui.browse(Studio::Visualizer);

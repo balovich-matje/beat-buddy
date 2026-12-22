@@ -14,6 +14,20 @@ struct Skin {
   bool bonusSteps() const { return frames.size() >= 159; }
   bool jumpTurns() const { return frames.size() >= 175; }
   bool dashWave() const { return frames.size() == 199; }
+  QString coverage() const {
+    QStringList missing;
+    if (!hasFootwork) missing << "Shuffle and Jumpstyle footwork";
+    if (!extendedSteps) missing << "extended Jumpstyle";
+    if (!shuffleSteps) missing << "extended Shuffle";
+    if (!armSteps) missing << "extended Dab and Tecktonik";
+    if (!industrialSteps) missing << "Industrial";
+    else if (!industrialFootwork()) missing << "extended Industrial";
+    if (!bonusSteps()) missing << "Headbanging and Caramelldansen";
+    if (!jumpTurns()) missing << "Jumpstyle turns";
+    if (!dashWave()) missing << "Dash Wave";
+    return QString("%1 of 199 frames").arg(frames.size()) +
+           (missing.isEmpty() ? QString() : "\nMissing " + missing.join(", "));
+  }
 };
 QList<Skin> cast;
 bool loadPack(QString dir) {
