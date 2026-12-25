@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(BeatBuddy VERSION 0.11.0 LANGUAGES CXX)
+project(BeatBuddy VERSION 0.12.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 find_package(Qt6 6.8 REQUIRED COMPONENTS Widgets Multimedia Network)
 qt_add_executable(BeatBuddy WIN32 MACOSX_BUNDLE native/main.cpp native/hotkeys.cpp)
