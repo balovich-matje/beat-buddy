@@ -1,5 +1,6 @@
 #pragma once
 #include "audio.h"
+#include "language.h"
 #include <QtWidgets>
 struct Skin {
   QString name;
@@ -16,17 +17,17 @@ struct Skin {
   bool dashWave() const { return frames.size() == 199; }
   QString coverage() const {
     QStringList missing;
-    if (!hasFootwork) missing << "Shuffle and Jumpstyle footwork";
-    if (!extendedSteps) missing << "extended Jumpstyle";
-    if (!shuffleSteps) missing << "extended Shuffle";
-    if (!armSteps) missing << "extended Dab and Tecktonik";
-    if (!industrialSteps) missing << "Industrial";
-    else if (!industrialFootwork()) missing << "extended Industrial";
-    if (!bonusSteps()) missing << "Headbanging and Caramelldansen";
-    if (!jumpTurns()) missing << "Jumpstyle turns";
-    if (!dashWave()) missing << "Dash Wave";
-    return QString("%1 of 199 frames").arg(frames.size()) +
-           (missing.isEmpty() ? QString() : "\nMissing " + missing.join(", "));
+    if (!hasFootwork) missing << uiText("Shuffle and Jumpstyle footwork");
+    if (!extendedSteps) missing << uiText("extended Jumpstyle");
+    if (!shuffleSteps) missing << uiText("extended Shuffle");
+    if (!armSteps) missing << uiText("extended Dab and Tecktonik");
+    if (!industrialSteps) missing << uiText("Industrial");
+    else if (!industrialFootwork()) missing << uiText("extended Industrial");
+    if (!bonusSteps()) missing << uiText("Headbanging and Caramelldansen");
+    if (!jumpTurns()) missing << uiText("Jumpstyle turns");
+    if (!dashWave()) missing << uiText("Dash Wave");
+    return QString(uiText("%1 of 199 frames")).arg(frames.size()) +
+           (missing.isEmpty() ? QString() : "\n" + uiText("Missing ") + missing.join(", "));
   }
 };
 QList<Skin> cast;

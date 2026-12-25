@@ -1,3 +1,4 @@
+#include "language.h"
 #include "hotkeys.h"
 #ifdef Q_OS_MACOS
 #include <Carbon/Carbon.h>
@@ -257,29 +258,40 @@ void Hotkeys::edit(QWidget *parent, QSettings &settings) {
   if (!platform)
     return;
   QDialog dialog(parent);
-  dialog.setWindowTitle("Hotkeys");
+  dialog.setWindowTitle(uiText("Hotkeys"));
   auto *form = new QFormLayout(&dialog);
   form->addRow(new QLabel(
-      platform->global ? "Shortcuts work even when another app is active."
-                       : "Shortcuts work while BeatBuddy is active."));
+      platform->global ? uiText("Shortcuts work even when another app is active.")
+                       : uiText("Shortcuts work while BeatBuddy is active.")));
   form->addRow(new QLabel(
-      "Use a modifier with A–Z or 0–9. Clear a field to disable it."));
+      uiText("Use a modifier with A–Z or 0–9. Clear a field to disable it.")));
   QList<QKeySequenceEdit *> fields;
   for (int i = 0; i < keys.size(); ++i) {
     auto *field = new QKeySequenceEdit(keys[i]);
     field->setMaximumSequenceLength(1);
     field->setClearButtonEnabled(true);
-    form->addRow(labels[i], field);
+    form->addRow(uiText(labels[i]), field);
     fields << field;
   }
+  auto translatedConflicts = [&] {
+    QStringList result;
+    for (auto &name : conflicts)
+      result << uiText(name);
+    return result.join(", ");
+  };
   auto *error = new QLabel;
   error->setWordWrap(true);
   if (!conflicts.isEmpty())
-    error->setText("Unavailable shortcuts for " + conflicts.join(", "));
+    error->setText(uiText("Unavailable shortcuts for ") + translatedConflicts());
   form->addRow(error);
   auto *buttons =
       new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel |
                            QDialogButtonBox::RestoreDefaults);
+  if (russianUi) {
+    buttons->button(QDialogButtonBox::Save)->setText("Сохранить");
+    buttons->button(QDialogButtonBox::Cancel)->setText("Отмена");
+    buttons->button(QDialogButtonBox::RestoreDefaults)->setText("По умолчанию");
+  }
   form->addRow(buttons);
   connect(buttons->button(QDialogButtonBox::RestoreDefaults),
           &QPushButton::clicked, &dialog, [&] {
@@ -297,12 +309,11 @@ void Hotkeys::edit(QWidget *parent, QSettings &settings) {
         if (!((k >= 'A' && k <= 'Z') || (k >= '0' && k <= '9')) ||
             !(seq[0].keyboardModifiers() &
               (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
-          error->setText("Choose a letter or number with Ctrl, Alt/Option, "
-                         "Command or Super.");
+          error->setText(uiText("Choose a letter or number with Ctrl, Alt/Option, Command or Super."));
           return;
         }
         if (next.contains(seq)) {
-          error->setText("Each action needs a different shortcut.");
+          error->setText(uiText("Each action needs a different shortcut."));
           return;
         }
       }
@@ -310,8 +321,8 @@ void Hotkeys::edit(QWidget *parent, QSettings &settings) {
     }
     apply(next);
     if (!conflicts.isEmpty()) {
-      error->setText("Already in use or unavailable for " +
-                     conflicts.join(", "));
+      error->setText(uiText("Already in use or unavailable for ") +
+                     translatedConflicts());
       clear();
       return;
     }

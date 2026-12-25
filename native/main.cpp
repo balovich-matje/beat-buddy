@@ -59,16 +59,16 @@ struct LockHint : QWidget {
         QPolygon{{tip - 9, y}, {tip, above ? height() : 0}, {tip + 9, y}});
     p.setPen(QColor("#60b8ef"));
     p.drawText(box.adjusted(0, 7, 0, 0), Qt::AlignHCenter | Qt::AlignTop,
-               "Interactions disabled");
+               uiText("Interactions disabled"));
     p.setPen(Qt::white);
 #ifdef Q_OS_MACOS
-    const auto location = "menu bar";
+    const auto location = uiText("menu bar");
 #else
-    const auto location = "system tray";
+    const auto location = uiText("system tray");
 #endif
     p.drawText(
         box.adjusted(6, 24, -6, -3), Qt::AlignCenter | Qt::TextWordWrap,
-        QString("Open Options from the BeatBuddy icon in the %1 to unlock.")
+        QString(uiText("Open Options from the BeatBuddy icon in the %1 to unlock."))
             .arg(location));
   }
 };
@@ -149,7 +149,7 @@ struct Overlay : QWidget {
     setAcceptDrops(true);
     setMouseTracking(true);
   }
-  QString role() { return id ? QString("Extra %1").arg(id) : "Main"; }
+  QString role() { return id ? QString(uiText("Extra %1")).arg(id) : uiText("Main"); }
   void place(QPoint at, QScreen *screen) {
     if (!screen)
       screen = QGuiApplication::primaryScreen();
@@ -309,7 +309,7 @@ struct Overlay : QWidget {
       p.drawRoundedRect(0, 0, width(), 25, 8, 8);
       p.setPen(Qt::white);
       p.drawText(0, 0, width(), 25, Qt::AlignCenter,
-                 (id ? QString("×") : QString("Hide")) + "    " + role() +
+                 (id ? QString("×") : QString(uiText("Hide"))) + "    " + role() +
                      "    Options");
     }
   }
@@ -386,6 +386,22 @@ struct Studio : QWidget {
   QWidget gallery, packFooter;
   Hotkeys hotkeys;
   bool pausedLive = false;
+  QPushButton *pauseButton = nullptr, *hideButton = nullptr;
+  QAction *pauseAction = nullptr, *hideAction = nullptr;
+  void updateStates() {
+    if (!hideAction)
+      return;
+    auto showState = [](QPushButton *button, QAction *action, bool inactive,
+                        const QString &label) {
+      button->setChecked(inactive);
+      button->setText(label);
+      action->setText(label);
+    };
+    const bool paused = pausedLive || player.playbackState() == QMediaPlayer::PausedState;
+    const bool hidden = setting("hidden");
+    showState(pauseButton, pauseAction, paused, uiText(paused ? "Resume" : "Pause"));
+    showState(hideButton, hideAction, hidden, uiText(hidden ? "Show" : "Hide"));
+  }
   QTabBar tabs;
   QGridLayout grid;
   enum Page { Characters, Visualizer, Dances };
@@ -479,6 +495,7 @@ struct Studio : QWidget {
       }
   }
   void open(QString f) {
+    auto syncButtons = qScopeGuard([this] { updateStates(); });
     if (f.isEmpty())
       return;
     pausedLive = false;
@@ -496,15 +513,16 @@ struct Studio : QWidget {
                                                    Qt::ElideMiddle, 288));
   }
   void pauseOrResume() {
+    auto syncButtons = qScopeGuard([this] { updateStates(); });
     if (live) {
       listen();
       pausedLive = true;
-      status.setText("Listening paused");
+      status.setText(uiText("Listening paused"));
     } else if (pausedLive || player.source().isEmpty()) {
       listen();
     } else if (player.isPlaying()) {
       player.pause();
-      status.setText("Playback paused");
+      status.setText(uiText("Playback paused"));
     } else {
       player.play();
       status.setText(player.source().fileName());
@@ -519,6 +537,7 @@ struct Studio : QWidget {
     }
   }
   void toggleHidden() {
+    auto syncButtons = qScopeGuard([this] { updateStates(); });
     const bool hiding = !setting("hidden");
     prefs->setValue("hidden", int(hiding));
     for (auto *d : dancers) {
@@ -528,12 +547,13 @@ struct Studio : QWidget {
     }
   }
   void listen() {
+    auto syncButtons = qScopeGuard([this] { updateStates(); });
     pausedLive = false;
     if (live) {
       stopTap();
       live = false;
       meter.reset();
-      status.setText("Stopped");
+      status.setText(uiText("Stopped"));
       return;
     }
     player.stop();
@@ -549,8 +569,8 @@ struct Studio : QWidget {
 #endif
     if (!live)
       stopTap();
-    status.setText(live ? "Listening to system audio"
-                        : "Capture unavailable. Check output and permissions.");
+    status.setText(live ? uiText("Listening to system audio")
+                        : uiText("Capture unavailable. Check output and permissions."));
   }
   void highlight() {
     int selected = pageIndex == Dances       ? current()->danceStyle()
@@ -583,8 +603,8 @@ struct Studio : QWidget {
          ++i) {
       int row = i / 3, col = i % 3;
       auto *btn = new QToolButton;
-      btn->setText(page == Dances       ? dances[i]
-                   : page == Visualizer ? effects[i]
+      btn->setText(page == Dances       ? uiText(dances[i])
+                   : page == Visualizer ? uiText(effects[i])
                                         : cast[i].name);
       btn->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
       btn->setCheckable(true);
@@ -600,7 +620,7 @@ struct Studio : QWidget {
         btn->setToolTip(skin.coverage());
         btn->setAccessibleDescription(skin.coverage());
         if (!skin.dashWave()) {
-          auto *badge = new QLabel("Incomplete", btn);
+          auto *badge = new QLabel(uiText("Incomplete"), btn);
           badge->setObjectName("incomplete");
           badge->setAttribute(Qt::WA_TransparentForMouseEvents);
           badge->setStyleSheet("background:#493719; color:#ffdc91; font-size:10px;"
@@ -628,7 +648,6 @@ struct Studio : QWidget {
       move(qMax(area.left(), area.right() - frameGeometry().width()), y());
   }
   Studio() {
-    setWindowTitle("BeatBuddy · Settings");
     auto *shell = new QHBoxLayout(this);
     shell->setContentsMargins(0, 0, 0, 0);
     shell->setSpacing(0);
@@ -650,7 +669,6 @@ struct Studio : QWidget {
     header->addWidget(&tabs, 1);
     auto *closePanel = new QToolButton;
     closePanel->setText("×");
-    closePanel->setToolTip("Close gallery");
     header->addWidget(closePanel);
     panel->addLayout(header);
     auto *scroll = new QScrollArea;
@@ -779,9 +797,7 @@ struct Studio : QWidget {
       });
     };
     layout->addWidget(&target);
-    target.setToolTip("Only the selected dancer accepts clicks and dragging.");
     individual.setChecked(true);
-    individual.setToolTip("Uncheck to apply the next dance or visualizer choice to everyone.");
     layout->addWidget(&individual);
     auto *r = row();
     auto *centerButton = btn(r, "Center", [this] { current()->center(); });
@@ -797,13 +813,12 @@ struct Studio : QWidget {
     packFooter.setStyleSheet(settings->styleSheet());
     btn(packs, "Import…", [this] {
       auto path = QFileDialog::getOpenFileName(
-          this, "Install character", {}, "BeatBuddy character (*.bbpack)");
+          this, uiText("Install character"), {}, uiText("BeatBuddy character (*.bbpack)"));
       if (path.isEmpty())
         return;
       if (!BuddyPack::install(path, packDirectory())) {
-        QMessageBox::warning(this, "Cannot install character",
-                             "Check the archive, write access and whether this "
-                             "character is already installed.");
+        QMessageBox::warning(this, uiText("Cannot install character"),
+                             uiText("Check the archive, write access and whether this character is already installed."));
         return;
       }
       selectSkin(cast.last().name);
@@ -814,28 +829,28 @@ struct Studio : QWidget {
       auto name = skin.name;
       name.replace(QRegularExpression("[^a-zA-Z0-9 _()-]"), "_");
       auto path = QFileDialog::getSaveFileName(
-          this, "Export character", name + ".bbpack",
-          "BeatBuddy character (*.bbpack)");
+          this, uiText("Export character"), name + ".bbpack",
+          uiText("BeatBuddy character (*.bbpack)"));
       if (path.isEmpty())
         return;
       if (!path.endsWith(".bbpack", Qt::CaseInsensitive)) {
         path += ".bbpack";
         if (QFileInfo::exists(path) &&
-            QMessageBox::question(this, "Replace character archive?", path,
+            QMessageBox::question(this, uiText("Replace character archive?"), path,
                                   QMessageBox::Yes | QMessageBox::No,
                                   QMessageBox::No) != QMessageBox::Yes)
           return;
       }
       if (!BuddyPack::write(path, skin))
-        QMessageBox::warning(this, "Cannot export character",
-                             "Choose a writable destination.");
+        QMessageBox::warning(this, uiText("Cannot export character"),
+                             uiText("Choose a writable destination."));
     });
     btn(packs, "Load folder…", [this] {
       auto dir = QFileDialog::getExistingDirectory(this);
       if (dir.isEmpty())
         return;
       if (!loadPack(dir)) {
-        status.setText("Invalid or duplicate character pack");
+        status.setText(uiText("Invalid or duplicate character pack"));
         return;
       }
       auto dirs = prefs->value("packs").toStringList();
@@ -912,11 +927,13 @@ struct Studio : QWidget {
             [](int v) { prefs->setValue("speed", v); });
     auto enable = [=](int i) {
       controls->setCurrentIndex(i);
-      controlLabel->setText(i ? "Cycle speed" : "Color");
+      controlLabel->setText(i ? uiText("Cycle speed") : uiText("Color"));
     };
     connect(mode, &QComboBox::currentIndexChanged, this, enable);
     enable(mode->currentIndex());
+    std::function<void()> refreshSource;
     section("AUDIO & APP");
+    auto *language = choice("language", "Language", {"System", "English", "Русский"});
     r = row();
     btn(r, "Listen / stop", [this] { listen(); });
 #ifdef Q_OS_MACOS
@@ -927,12 +944,13 @@ struct Studio : QWidget {
       auto updateSource = [source] {
         auto name = prefs->value("sourceApp").toString();
         auto label = name.isEmpty()
-                         ? QString("All apps")
-                         : (setting("excludeApp") ? "Except " : "Only ") + name;
+                         ? QString(uiText("All apps"))
+                         : (setting("excludeApp") ? uiText("Except ") : uiText("Only ")) + name;
         source->setText(
             source->fontMetrics().elidedText(label, Qt::ElideRight, 72));
-        source->setToolTip("Live audio source · " + label);
+        source->setToolTip(uiText("Live audio source · ") + label);
       };
+      refreshSource = updateSource;
       updateSource();
       connect(sources, &QMenu::aboutToShow, this,
               [this, sources, updateSource] {
@@ -956,9 +974,9 @@ struct Studio : QWidget {
                   a->setChecked(prefs->value("sourceBundle").toString() == id &&
                                 bool(setting("excludeApp")) == exclude);
                 };
-                option(sources, {}, "All apps", false);
-                auto *only = sources->addMenu("Only");
-                auto *except = sources->addMenu("Exclude");
+                option(sources, {}, uiText("All apps"), false);
+                auto *only = sources->addMenu(uiText("Only"));
+                auto *except = sources->addMenu(uiText("Exclude"));
                 auto apps = runningApps();
                 for (auto it = apps.cbegin(); it != apps.cend(); ++it) {
                   option(only, it.key(), it.value(), false);
@@ -970,12 +988,12 @@ struct Studio : QWidget {
     r = row();
 #endif
     btn(r, "Open music…", [this] { open(QFileDialog::getOpenFileName(this)); });
-    btn(r, "Pause / Resume", [this] { pauseOrResume(); });
+    pauseButton = btn(r, "Pause / Resume", [this] { pauseOrResume(); });
     r = row();
     r->setSpacing(10);
     check(r, "top", "On top", 1);
     check(r, "spaces", "All desktops", 1);
-    btn(r, "Hide / Show", [this] { toggleHidden(); });
+    hideButton = btn(r, "Hide / Show", [this] { toggleHidden(); });
     status.setMinimumWidth(0);
     status.setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
     status.setFixedHeight(18);
@@ -994,9 +1012,9 @@ struct Studio : QWidget {
             QJsonDocument::fromJson(reply->readAll())["tag_name"].toString();
         if (tag.startsWith('v'))
           tag.remove(0, 1);
-        status.setText(tag.isEmpty() ? "No release available"
-                                     : ("Latest: " + tag));
-        if (QVersionNumber::fromString(tag) > QVersionNumber(0, 8, 0))
+        status.setText(tag.isEmpty() ? uiText("No release available")
+                                     : (uiText("Latest: ") + tag));
+        if (QVersionNumber::fromString(tag) > QVersionNumber(0, 13, 0))
           QDesktopServices::openUrl(QUrl(
               "https://github.com/balovich-matje/beat-buddy/releases/latest"));
         net->deleteLater();
@@ -1005,17 +1023,76 @@ struct Studio : QWidget {
     btn(r, "Hotkeys…", [this] { hotkeys.edit(this, *prefs); });
     btn(r, "Quit", [] { qApp->quit(); });
     refresh(0);
-    left->setFixedWidth(qMax(356, layout->minimumSize().width() + 18));
     left->setFixedHeight(
         qMin(604, screen()->availableGeometry().height() - 64));
     shell->setSizeConstraint(QLayout::SetFixedSize);
     tray.setIcon(QIcon(cast.first().frames[0]));
     menu.addAction("Options", this, [this] { focus(current()->id); });
     menu.addAction("Listen / stop", this, [this] { listen(); });
-    menu.addAction("Pause / Resume", this, [this] { pauseOrResume(); });
-    menu.addAction("Hide / Show", this, [this] { toggleHidden(); });
+    pauseAction = menu.addAction("Pause / Resume", this, [this] { pauseOrResume(); });
+    hideAction = menu.addAction("Hide / Show", this, [this] { toggleHidden(); });
     menu.addAction("Quit", qApp, &QApplication::quit);
     tray.setContextMenu(&menu);
+    for (auto *button : {pauseButton, hideButton}) {
+      button->setCheckable(true);
+      button->setStyleSheet("QPushButton:checked { background:#762f39; color:white;"
+                            " border-color:#b55a66; }"
+                            "QPushButton:checked:hover { background:#903b47; }");
+    }
+    connect(&player, &QMediaPlayer::playbackStateChanged, this,
+            [this] { updateStates(); });
+
+    // Bind original captions once. Never translate user-supplied names.
+    QList<std::function<void()>> captions;
+    auto bindText = [&](auto *item) {
+      captions.append([item, key = item->text()] { item->setText(uiText(key)); });
+    };
+    for (auto *area : {settings, &packFooter})
+      for (auto *button : area->findChildren<QAbstractButton *>())
+        if (!button->text().isEmpty())
+          bindText(button);
+    for (auto *label : settings->findChildren<QLabel *>())
+      if (label != &status && label != controlLabel)
+        bindText(label);
+    for (auto *action : menu.actions())
+      bindText(action);
+    for (auto *combo : settings->findChildren<QComboBox *>()) {
+      if (combo == &target)
+        continue;
+      for (int i = 0; i < combo->count(); ++i)
+        captions.append([combo, i, key = combo->itemText(i)] {
+          combo->setItemText(i, uiText(key));
+        });
+    }
+    auto translate = [=, this](int choice) {
+      russianUi = useRussian(choice);
+      for (auto &caption : captions)
+        caption();
+      setWindowTitle(uiText("BeatBuddy · Settings"));
+      tabs.setTabText(0, uiText("Characters"));
+      tabs.setTabText(1, uiText("Visualizer"));
+      tabs.setTabText(2, uiText("Dances"));
+      closePanel->setToolTip(uiText("Close gallery"));
+      target.setToolTip(uiText("Only the selected dancer accepts clicks and dragging."));
+      individual.setToolTip(uiText("Uncheck to apply the next dance or visualizer choice to everyone."));
+      enable(mode->currentIndex());
+      if (refreshSource)
+        refreshSource();
+      updateStates();
+      if (pausedLive)
+        status.setText(uiText("Listening paused"));
+      else if (player.playbackState() == QMediaPlayer::PausedState)
+        status.setText(uiText("Playback paused"));
+      else if (!live && !player.isPlaying())
+        status.setText(uiText("Ready"));
+      refresh(target.currentIndex());
+      if (gallery.isVisible() && pageIndex != Dances)
+        browse(pageIndex);
+      layout->activate();
+      left->setFixedWidth(qMax(russianUi ? 396 : 356, layout->minimumSize().width() + 18));
+    };
+    connect(language, &QComboBox::currentIndexChanged, this, translate);
+    translate(language->currentIndex());
     connect(&tray, &QSystemTrayIcon::activated, this, [this](auto reason) {
       if (reason == QSystemTrayIcon::Trigger)
         focus(current()->id);
@@ -1027,8 +1104,8 @@ struct Studio : QWidget {
     connect(&frame, &QTimer::timeout, this, [this] {
       rhythm = meter.read();
       if (live)
-        status.setText(rhythm.active ? "System audio · Signal detected"
-                                     : "Listening · No signal yet");
+        status.setText(rhythm.active ? uiText("System audio · Signal detected")
+                                     : uiText("Listening · No signal yet"));
       if (player.isPlaying())
         rhythm = plan.at(playbackPosition(), rhythm);
       else
@@ -1123,6 +1200,7 @@ int main(int argc, char **argv) {
   QSettings normal("BeatBuddy", "Native"),
       temp(tmp.filePath("test.ini"), QSettings::IniFormat);
   prefs = test ? &temp : &normal;
+  russianUi = useRussian(setting("language"));
   auto base = app.applicationDirPath();
 #ifdef Q_OS_MACOS
   base += "/../Resources";
@@ -1157,14 +1235,14 @@ int main(int argc, char **argv) {
   }
   while (cast.empty()) {
     auto source = QFileDialog::getOpenFileName(
-        nullptr, "Choose your first BeatBuddy character", {},
-        "BeatBuddy character (*.bbpack)");
+        nullptr, uiText("Choose your first BeatBuddy character"), {},
+        uiText("BeatBuddy character (*.bbpack)"));
     if (source.isEmpty())
       return 0;
     if (!BuddyPack::install(source, packDirectory()))
       QMessageBox::warning(
-          nullptr, "Cannot install character",
-          "Choose a valid .bbpack file and check your storage permissions.");
+          nullptr, uiText("Cannot install character"),
+          uiText("Choose a valid .bbpack file and check your storage permissions."));
   }
   Studio ui;
   if (!test && args.contains("--skin"))
@@ -1596,6 +1674,22 @@ int main(int argc, char **argv) {
         shaded.pixelColor(64, 81).alpha() == 0 ||
         shaded.pixelColor(64, 100).alpha() != 0)
       return 45;
+    auto *language = ui.findChild<QComboBox *>("language");
+    if (!language || !useRussian(0, {"ru-RU"}) || useRussian(0, {"de-DE"}) ||
+        useRussian(1, {"ru"}) || !useRussian(2, {"en"}))
+      return 67;
+    language->setCurrentIndex(2);
+    ui.pausedLive = true;
+    ui.updateStates();
+    if (ui.tabs.tabText(0) != "Персонажи" || setting("language") != 2 ||
+        ui.pauseButton->text() != "Продолжить" || !ui.pauseButton->isChecked() ||
+        ui.pauseAction->text() != ui.pauseButton->text())
+      return 68;
+    ui.pausedLive = false;
+    language->setCurrentIndex(1);
+    if (ui.pauseButton->isChecked() || ui.pauseButton->text() != "Pause" ||
+        ui.tabs.tabText(0) != "Characters")
+      return 69;
     auto *toggle = ui.findChild<QPushButton *>("lockPosition");
     auto *buddy = ui.current();
     buddy->show();
@@ -1615,10 +1709,11 @@ int main(int argc, char **argv) {
     if (buddy->hint.isVisible())
       return 23;
     ui.handleHotkey(1);
-    if (buddy->isVisible() || !setting("hidden"))
+    if (buddy->isVisible() || !setting("hidden") || !ui.hideButton->isChecked() ||
+        ui.hideButton->text() != "Show" || ui.hideAction->text() != "Show")
       return 48;
     ui.handleHotkey(1);
-    if (!buddy->isVisible() || !buddy->locked)
+    if (!buddy->isVisible() || !buddy->locked || ui.hideButton->isChecked())
       return 49;
     toggle->setChecked(false);
     if (buddy->windowFlags().testFlag(Qt::WindowTransparentForInput) ||
