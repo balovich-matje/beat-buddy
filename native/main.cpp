@@ -1,6 +1,7 @@
 #include "archive.h"
 #include "routine.h"
 #include "plan.h"
+#include "paint_audit.h"
 #include "hotkeys.h"
 #include <QtNetwork>
 #include <iostream>
@@ -99,6 +100,7 @@ static QPixmap dancerPixmap(const QPixmap &source, int pixels) {
 }
 
 struct Overlay : QWidget {
+  PaintAudit *audit = nullptr;
   LockHint hint{this};
   ShuffleClock shuffleClock;
   std::optional<Beat> headBeat;
@@ -241,7 +243,18 @@ struct Overlay : QWidget {
       update();
   }
   void paintEvent(QPaintEvent *) override {
-    QPainter p(this);
+    QImage raster;
+    qint64 started = 0;
+    double paintedBeat = rhythm.songBeat;
+    QPaintDevice *device = this;
+    if (audit) {
+      started = audit->clock.nsecsElapsed();
+      raster = QImage(size() * devicePixelRatioF(), QImage::Format_ARGB32_Premultiplied);
+      raster.setDevicePixelRatio(devicePixelRatioF());
+      raster.fill(Qt::transparent);
+      device = &raster;
+    }
+    QPainter p(device);
     p.setRenderHint(QPainter::SmoothPixmapTransform);
     p.setRenderHint(QPainter::Antialiasing);
     double now = seconds();
@@ -262,6 +275,7 @@ struct Overlay : QWidget {
           music = *headBeat;
         auto step = dance == 9 ? dashWave(music, waveMotif)
                                : danceStep(cast[skin], music, dance);
+        paintedBeat = music.songBeat;
         k = step.frame;
         flip ^= step.reverse;
         travel =
@@ -313,9 +327,18 @@ struct Overlay : QWidget {
                  (id ? QString("×") : QString(uiText("Hide"))) + "    " + role() +
                      "    Options");
     }
+    if (audit) {
+      p.end();
+      QPainter window(this);
+      window.drawImage(QPoint(0, 0), raster);
+      window.end();
+      audit->record(std::move(raster), started, k, flip, rhythm.active,
+                    paintedBeat, travel, height());
+    }
   }
 };
 struct Studio : QWidget {
+  PaintAudit *audit = nullptr;
   Plan plan;
   QMediaPlayer player;
   QAudioOutput output;
@@ -385,6 +408,11 @@ struct Studio : QWidget {
   }
   int uid = 0;
   bool live = false;
+  QElapsedTimer listeningStart;
+  void primeDisplay() {
+    listeningStart.start();
+    frame.start(16);
+  }
   QPushButton *openGallery = nullptr;
   QWidget gallery, packFooter;
   Hotkeys hotkeys;
@@ -572,6 +600,8 @@ struct Studio : QWidget {
 #endif
     if (!live)
       stopTap();
+    else
+      primeDisplay();
     status.setText(live ? uiText("Listening to system audio")
                         : uiText("Capture unavailable. Check output and permissions."));
   }
@@ -1105,6 +1135,8 @@ struct Studio : QWidget {
         d->configure();
     });
     connect(&frame, &QTimer::timeout, this, [this] {
+      if (audit)
+        audit->advance(meter);
       rhythm = meter.read();
       if (live)
         status.setText(rhythm.active ? uiText("System audio · Signal detected")
@@ -1113,11 +1145,15 @@ struct Studio : QWidget {
         rhythm = plan.at(playbackPosition(), rhythm);
       else
         reportedPosition = -1;
-      int interval = rhythm.active ? (dancers.size() > 4 ? 33 : 16) : 100;
+      // The first callback may contain less than one 20 ms meter window.
+      // Wait for startup audio before dropping to the idle timer.
+      const bool starting = (live || audit) && listeningStart.isValid() &&
+                            listeningStart.elapsed() < 250;
+      int interval = rhythm.active || starting ? (dancers.size() > 4 ? 33 : 16) : 100;
       if (frame.interval() != interval)
         frame.setInterval(interval);
       const double now = seconds();
-      if (live && rhythm.active) {
+      if ((live || audit) && rhythm.active) {
         rhythm.beat = rhythm.songBeat =
             displayBeat.advance(rhythm.songBeat, rhythm.bpm, now);
       } else
@@ -1128,7 +1164,7 @@ struct Studio : QWidget {
       }
       const auto head = rhythm.active ? headClock.advance(rhythm) : rhythm;
       const int wave = rhythm.active ? waveClock.advance(rhythm) : -1;
-      const bool liveShuffle = live && rhythm.active;
+      const bool liveShuffle = (live || audit) && rhythm.active;
       for (auto *d : dancers) {
         d->headBeat = head;
         d->waveMotif = wave;
@@ -1198,7 +1234,8 @@ int main(int argc, char **argv) {
   app.setQuitOnLastWindowClosed(false);
   timer.start();
   auto args = app.arguments();
-  bool test = args.contains("--check");
+  const bool capture = args.value(1) == "--paint-qa";
+  bool test = capture || args.contains("--check");
   QTemporaryDir tmp;
   QSettings normal("BeatBuddy", "Native"),
       temp(tmp.filePath("test.ini"), QSettings::IniFormat);
@@ -1208,6 +1245,36 @@ int main(int argc, char **argv) {
 #ifdef Q_OS_MACOS
   base += "/../Resources";
 #endif
+  if (capture) {
+    // --paint-qa PACK_DIR PCM_PATH OUTPUT_DIR STYLE_INDEX
+    PaintAudit session;
+    bool valid = false;
+    const int style = args.value(5).toInt(&valid);
+    if (args.size() != 6 || !valid || style < 0 || style >= 11 ||
+        !loadPack(args[2]) || !cast.first().metal() ||
+        !session.prepare(args[3], args[4]))
+      return 80;
+    prefs->setValue("dance", style);
+    prefs->setValue("fx", 0); // Measure only the dancer silhouette.
+    prefs->setValue("locked", true);
+    prefs->setValue("idle", 1);
+    Studio ui;
+    auto *d = ui.current();
+    ui.frame.stop();
+    d->skin = 0;
+    d->place(d->screen()->availableGeometry().bottomRight() -
+                 QPoint(d->width() + 40, d->height() + 40), d->screen());
+    d->flash = 0;
+    ui.audit = d->audit = &session;
+    session.clock.start();
+    ui.primeDisplay();
+    QTimer::singleShot(int(session.samples.size()/48), Qt::PreciseTimer, &ui, [&] {
+      ui.frame.stop();
+      d->hide();
+      app.exit(session.save());
+    });
+    return app.exec();
+  }
   loadPack(base + "/Artwork/Atlas");
   QDir packs(base + "/Characters");
   for (auto d : packs.entryList(QDir::Dirs | QDir::NoDotAndDotDot))

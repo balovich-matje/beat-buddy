@@ -72,3 +72,16 @@ Read report.json for events and summary.json for counts. Save a copy of the summ
 With `--track`, motion review also reads the song's existing timed `head` and `metal` labels in .private/music/labels.json. Duplicate grids are counted once. The `beats` list in report.json separates input beat crossings, the dance's own beat crossings and, for Dab, Headbanging and Metal, visible side changes or downstrokes. Each is scored against the same independent reference at both sample rates. Summary fields include the window start in seconds. A correct detector with missing impacts can indicate deliberate restraint or an animation issue. Inspect the passage before changing choreography. Use steady passages with clear accents and leave room at either end for slightly early and late hits.
 
 For a 219-frame Shuffle run, pass `--toes path.json` with measured support-toe X offsets from the unmirrored 512 px canvas centre, keyed by runtime pose number (207–210 and 216–218). Measure the toe touching the floor on the raised-heel foot. The tool applies the pack scale, flip and slide. It flags more than two pixels of spread between the four mid-hold contact samples per stride at 100 px standing height. Partial or unannotated strides are excluded. Travel reversal marks a step against the intended horizontal direction within an eight-beat phrase. These checks supplement the within-pose contact estimate.
+
+## Measure overlay paints
+
+Run the preview build in a graphical desktop session. Substitute a local character folder and track.
+
+```sh
+python3 tools/paint_test.py Characters/PACK "test-tracks/example.mp3" --style Shuffle --start 30 --seconds 12
+python3 -m unittest tools.test_paint_test
+```
+
+Use --app with the native executable path for other build layouts. Choose 2–30 seconds. The test starts cold at the requested offset, feeds decoded audio silently in real time and shows a temporary click-through dancer with isolated settings. It records only the dancer's Qt drawing surface. The extra image copy adds some cost. Captures are limited to 384 MiB.
+
+Open the printed review.html under .build/paint to step through the PNGs. The same folder contains paint.csv, reference.txt and report.json. Times start at the beginning of the test segment. First active time includes audio detection and the first active paint. Active gaps flag paint intervals over 24 ms. Compare individual pose disagreements against unmatched runs, which indicate a whole reference pose was absent from the corresponding window. The reference uses the same audio on an ideal 16 ms timer. Neither measurement includes compositor delays or physical display timing.
