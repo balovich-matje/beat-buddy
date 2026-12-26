@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import re
+from statistics import median, median_high
 import struct
 import tempfile
 import unicodedata
@@ -92,10 +93,21 @@ def sheets(work, count, pixel_art=False):
 
 def render_cells(cells, filter_mode, start=0):
     from PIL import Image
-    # Use a single scale in cell coordinates so crouches stay short.
+    # Keep the original scale for choreography with varying stance heights.
     scale = min(410 * cells[0][1] / cells[0][0].height,
                 min(min(460 / c.height, 486 / c.width) * s for c, s in cells))
+    # The two glide sheets depict the same upright stance. Register each
+    # to the standing height, preserving relative knee bends within a sheet.
+    glide_scale = {}
+    for first, last in ((207, 211), (211, 219)):
+        if start <= first and start + len(cells) >= last:
+            group = cells[first-start:last-start]
+            target = 410 / median_high(c.height / size for c, size in group)
+            glide_scale[first] = min(target, min(min(460 / c.height, 486 / c.width) * size
+                                                 for c, size in group))
     for index, (cell, size) in enumerate(cells):
+        if index + start in glide_scale:
+            scale = glide_scale[index + start]
         cell = cell.resize(tuple(round(d * scale / size) for d in cell.size),
                            filter_mode)
         canvas = Image.new("RGBA", (512, 512))
@@ -104,7 +116,7 @@ def render_cells(cells, filter_mode, start=0):
         # and trailing hair should not shift the boots across the floor.
         if index + start >= 207:
             # Preserve toe offsets relative to the head throughout the glide.
-            head = cell.getchannel("A").crop((0, 0, cell.width, cell.height // 3)).getbbox()
+            head = cell.getchannel("A").crop((0, 0, cell.width, cell.height // 4)).getbbox()
             if head:
                 left = max(3, min(509 - cell.width, 256 - (head[0] + head[2]) // 2))
         elif index + start >= len(BASE) + 64:
@@ -152,6 +164,32 @@ def inspect_pack(path):
     return name, scale, frames
 
 
+def upright_measurements(im):
+    """Height and upper silhouette width for upright, unobstructed poses."""
+    alpha = im.getchannel("A").point(lambda a: 255 if a >= 128 else 0)
+    box = alpha.getbbox()
+    if not box:
+        raise ValueError("Missing opaque silhouette")
+    height = box[3] - box[1]
+    spans = []
+    for y in range(box[1], box[1] + max(1, round(.30 * height))):
+        row = alpha.crop((box[0], y, box[2], y+1)).getbbox()
+        if row:
+            spans.append(row[2] - row[0])
+    width = sorted(spans)[int(.95 * (len(spans)-1))]
+    return height, width / height
+
+
+def glide_warnings(measures):
+    # Compare side views to side views. Diagonal turns expose more face.
+    height, ratio = (median(column) for column in zip(*measures[207:211]))
+    for i in range(207, 219):
+        h, r = measures[i]
+        if abs(h / height - 1) > .025 or (i not in range(211, 215) and
+                                          abs(r / ratio - 1) > .06):
+            yield f"{GLIDE_FILES[i]} height {h}px, upper width/height {r:.3f} (reference {height:g}px, {ratio:.3f})"
+
+
 def check(folder, work, slug, name, count, scale=1):
     from PIL import Image
     pack = json.loads((folder / "pack.json").read_text(encoding="utf8"))
@@ -162,6 +200,7 @@ def check(folder, work, slug, name, count, scale=1):
     previews = {bg: Image.new("RGB", (960, 120*((count+7)//8)), bg)
                 for bg in ("black", "white")}
     seen = {}
+    measures = [None] * count
     for i, file in enumerate(GLIDE_FILES[:count]):
         path = folder / file
         if path.is_symlink() or path.stat().st_size > 2 * 1024 * 1024:
@@ -176,11 +215,16 @@ def check(folder, work, slug, name, count, scale=1):
                 if key in seen:
                     raise ValueError(f"{file} duplicates {seen[key]}. Draw a distinct pose.")
                 seen[key] = file
+            if i >= 207:
+                measures[i] = upright_measurements(im)
             im.thumbnail((120, 120))
             for preview in previews.values():
                 preview.paste(im, (i%8*120, i//8*120), im)
     for bg, preview in previews.items():
         preview.save(work / f"{bg}.png")
+    if count == 219:
+        for warning in glide_warnings(measures):
+            print("REVIEW glide proportions", warning)
     print("PASS", count, "frames. Previews:", work)
 
 

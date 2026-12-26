@@ -14,6 +14,14 @@ import character as kit
 
 
 class CharacterTest(unittest.TestCase):
+    def test_glide_proportions(self):
+        measures = [None] * 207 + [(408, 180/408)] * 12
+        measures[211] = (408, 160/408)  # Different viewing angle.
+        measures[215] = (416, 162/416)  # Similar height, smaller head.
+        measures[216] = (430, 190/430)  # Correct ratio, wrong scale.
+        self.assertEqual([w.split()[0] for w in kit.glide_warnings(measures)],
+                         ["step184.png", "step185.png"])
+
     def test_round_trip(self):
         self.round_trip(False)
 
