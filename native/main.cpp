@@ -1464,6 +1464,24 @@ int main(int argc, char **argv) {
       if ((bonusDance(clock.advance(sample), 7).frame == 143) != (phase < .1))
         return 65;
     }
+    // Metal can sustain a swing through a dense passage without
+    // promoting ordinary Headbanging or cutting off mid-beat.
+    {
+      HeadbangClock clock;
+      Beat sample;
+      sample.bpm = 92;
+      sample.metalDrive = true;
+      const auto held = clock.advance(sample);
+      if (metalDance(held).frame != 199 || bonusDance(held, 7).frame == 143)
+        return 70;
+      sample.metalDrive = false;
+      sample.songBeat = .5;
+      if (!clock.advance(sample).metalDrive)
+        return 71;
+      sample.songBeat = 1;
+      if (clock.advance(sample).metalDrive)
+        return 72;
+    }
     // Each headbang should already be down at the beat, then rise,
     // swing back and snap down again without skipping a stage.
     for (int bpm : {95, 128, 132, 159, 160, 180}) {

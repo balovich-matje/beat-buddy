@@ -276,7 +276,7 @@ inline Step footwork(const Beat &music, int dance, bool extended,
 struct HeadbangClock {
   double last = -1, phase = 0, tempo = 0;
   double heldBeats = 0;
-  bool guarding = false;
+  bool guarding = false, metalDrive = false;
   Motion motion = Motion::Rest;
   Beat advance(Beat music) {
     const double input = music.songBeat, delta = input - last;
@@ -307,8 +307,11 @@ struct HeadbangClock {
                           .15 * delta);
     }
     last = input;
-    if (reset || int(phase + .035) != before)
+    if (reset || int(phase + .035) != before) {
       motion = strong ? Motion::Dance : music.motion;
+      metalDrive = music.metalDrive;
+    }
+    music.metalDrive = metalDrive;
     // Allow a newly heard kick just after the beat boundary to land
     // immediately. Never restart a swing during recovery.
     const double progress = phase + .035 - std::floor(phase + .035);
@@ -423,7 +426,7 @@ inline Step metalDance(const Beat &music) {
   const int beat = int(cycle);
   const double phase = cycle - beat;
   int key;
-  if (music.motion == Motion::Dance || music.drop) {
+  if (music.motion == Motion::Dance || music.drop || music.metalDrive) {
     const bool fast = music.bpm >= 160;
     key = phase < .24 ? 0 : phase < .46 ? 1 : phase < .69 ? 2
           : phase < .84 && !fast ? (beat % 2 ? 3 : 4) : 5;

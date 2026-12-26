@@ -115,7 +115,7 @@ struct Beat {
   double bpm = 0;
   double songBeat = 0; // Continuous across drop and quiet-mode overrides.
   bool active = false, drop = false, bassPulse = false;
-  bool kickEntrance = false;
+  bool kickEntrance = false, metalDrive = false;
 };
 class Meter {
   struct Band {
@@ -132,7 +132,7 @@ class Meter {
   std::array<double, 350> history{};
   std::array<double, 350> fullBand{};
   double lastPulse = -10, lastEntrance = -10;
-  double priorMix = 0;
+  double priorMix = 0, mixPeak = 0;
   double fullPower = 0, fullSum = 0, bassSquares = 0;
   int cursor = 0;
   double low = 0, power = 0, recent = 0, prior = 0, strong = 0;
@@ -146,7 +146,7 @@ public:
     history.fill(0);
     fullBand.fill(0);
     lastPulse = lastEntrance = -10;
-    priorMix = 0;
+    priorMix = mixPeak = 0;
     fullPower = fullSum = bassSquares = 0;
     cursor = 0;
     low = power = recent = prior = strong = 0;
@@ -212,6 +212,12 @@ public:
       cursor = (cursor + 1) % history.size();
       double drive = recent / 50;
       double mix = fullSum / 50;
+      // Dense guitar passages can sustain a loud, rhythmic mix even when
+      // the kick is less prominent. Only Metal uses this additional cue.
+      mixPeak = qMax(mix, mixPeak * .9997);
+      const double energyGate = state.metalDrive ? .77 : .86;
+      state.metalDrive = clock >= 2 && mix > .003 && mix > energyGate * mixPeak &&
+                         drive > .32 * mix && bassSquares / 50 > 1.018 * drive * drive;
       // A first kick can precede the sustained bass decision by a beat.
       // Require two bass-heavy windows after a lean second. A broadband
       // change in player volume alone should not qualify.
