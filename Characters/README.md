@@ -68,3 +68,9 @@ For builds supporting 175 frames, add `--turns` to prepare, build, check and exp
 ### Dash Wave
 
 Use `--dash` on prepare, build, check and export for all ten dances (199 frames). This includes the Jumpstyle extension. Sheets 23–25 add the folded-arm shoulder roll, hip sways and overhead gestures. Draw the boots on a common baseline with no walking. Freestyle can use the shoulder roll during quiet phrases. Older packs keep their own dance lists. The v0.10.0 release cannot load 199-frame packs.
+
+### Optional short brown hair palette
+
+Run `python3 tools/palette_test.py Characters/PACK` to audit a toolkit folder's first skin against idle frame 6. The tool uses the music replay build dependencies. It compares source colours with a simulation of the dark brown material and writes both sets of median RGB values to `.build/palette.json`. Use `--reference 0` for standing or `--tolerance 8` for the default maximum channel difference. Low sample counts require review. Check a few flagged poses and any sculpts with raised hands. This is a colour and position heuristic for a short brown hairstyle. It cannot isolate every hair strand or distinguish all similarly coloured accessories.
+
+To opt in, set `"hairTone": "dark-brown"` on the skin inside pack.json. The renderer darkens warm midtones in the upper silhouette on load. The original PNG files and the toolkit's black and white source previews stay unchanged. Use the motion review for the shaded preview. The check and export commands run the audit automatically for this option. Both the app and CLI include the resulting appearance in BBP1 exports, so imported packs need no material setting.

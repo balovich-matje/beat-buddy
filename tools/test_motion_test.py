@@ -3,6 +3,19 @@ import numpy as np
 from tools.motion_test import analyze, beat_audit
 
 
+class PaletteTests(unittest.TestCase):
+    def test_colour_and_missing_samples(self):
+        from tools.palette_test import compare
+        rows = [[200, 76, 59, 57, 200, 68, 53, 50],
+                [200, 89, 69, 63, 200, 67, 53, 50],
+                [0]*8]
+        report = compare(rows, reference=0)
+        self.assertEqual(report['source']['flagged'], [1, 2])
+        self.assertEqual(report['dark-brown']['flagged'], [2])
+        with self.assertRaises(ValueError):
+            compare(rows, reference=2)
+
+
 class MotionTests(unittest.TestCase):
     def setUp(self):
         self.trace = np.zeros((101, 9))
@@ -30,6 +43,21 @@ class MotionTests(unittest.TestCase):
         self.assertIn('single frame', [e['kind'] for e in self.events()])
         self.trace[1:3, 2] = [1, 0]
         self.assertEqual(analyze(self.trace, self.atlas, {}, 30)[0]['skipped'], 1)
+
+    def test_cross_pose_plant_and_mirror(self):
+        self.trace[:, 5] = np.arange(101) / 50
+        self.trace[:, 1] = 207 + np.minimum(3, np.arange(101) // 25)
+        atlas = np.repeat(self.atlas, 219, axis=0)
+        toes = {str(207+i): 30-20*i for i in range(4)}
+        for mirror in (0, 1):
+            self.trace[:, 2] = mirror
+            self.trace[:, 3] = 0
+            def slips():
+                report, _ = analyze(self.trace, atlas, {}, 60, toes)
+                return [e for e in report['events'] if e['kind'] == 'support drift']
+            self.assertEqual(len(slips()), 1)
+            self.trace[:, 3] = [(2*mirror-1)*toes[str(int(i))]*.9/512 for i in self.trace[:, 1]]
+            self.assertEqual(slips(), [])
 
     def test_idle_boundary_excluded(self):
         self.trace[50:, 7] = 0

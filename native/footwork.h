@@ -161,23 +161,27 @@ inline Step shuffle(const Beat &music) {
   auto ease = [](double x) { return x * x * (3 - 2 * x); };
   // Adjacent phrases share the same endpoint. Only reverse at rest,
   // so neither a turn nor a change in intensity snaps back to center.
-  double slide = .13 * (2 * ease(local / 8) - 1);
+  // Two strides must span twice the 94 px toe travel at 90% scale.
+  constexpr double reach = 94 * .9 / 512;
+  double slide = reach * (2 * ease(local / 8) - 1);
   if (glide) {
-    slide = .13 * std::clamp((local - 4) / 2, -1., 1.);
+    slide = reach * std::clamp((local - 4) / 2, -1., 1.);
     // Ease toe corrections across each drawing boundary. The two
     // support points exchange roles halfway through the four-beat glide.
-    auto planted = [row](int key) {
+    auto planted = [row, reach](int key) {
       if (key < 0 || key >= 8)
-        return key < 0 ? -.13 : .13;
-      constexpr double toe[] = {48, 28, 9, -46, 33, -9, -25, -46};
+        return key < 0 ? -reach : reach;
+      constexpr double toe[] = {48, 28, 9, -46, 42, -9, -25, -46};
       const int contact = (key + (row == 3 ? 4 : 0)) % 8;
-      const double anchor = key < 4 ? -.065 : .065;
-      return std::clamp(anchor - toe[contact] * .9 / 512, -.13, .13);
+      const double anchor = key < 4 ? -reach / 2 : reach / 2;
+      // Keep each plant inside its half of the stride. Otherwise two
+      // long steps overlap and briefly pull the body backwards.
+      return anchor + std::clamp(-toe[contact] * .9 / 512, -reach / 2, reach / 2);
     };
     const double position = (local - 2) * 2;
     const int next = int(std::round(position));
-    const double blend = ease(std::clamp((position - next) * 4 + .5, 0., 1.));
-    slide = .45 * slide + .55 * ((1 - blend) * planted(next - 1) +
+    const double blend = ease(std::clamp((position - next) * 1.6 + .5, 0., 1.));
+    slide = .12 * slide + .88 * ((1 - blend) * planted(next - 1) +
                                 blend * planted(next));
   }
   const double lift = glide ? 0.

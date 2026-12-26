@@ -2,6 +2,7 @@
 // access.
 #include "plan.h"
 #include "routine.h"
+#include "archive.h"
 #include <cstdio>
 
 namespace {
@@ -90,6 +91,25 @@ int fileTrace(const QString &path) {
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
   auto args = app.arguments();
+  if (args.size() == 4 && args[1] == "--export-pack") {
+    return loadPack(args[2]) && cast.size() == 1 &&
+                   BuddyPack::write(args[3], cast.first()) ? 0 : 8;
+  }
+  if (args.size() == 3 && args[1] == "--palette") {
+    if (!loadPack(args[2], false))
+      return 6;
+    for (const auto &frame : cast.first().frames) {
+      auto im = frame.toImage().convertToFormat(QImage::Format_ARGB32);
+      for (int pass = 0; pass < 2; ++pass) {
+        if (pass)
+          HairTone::shade(im);
+        const auto s = HairTone::sample(im);
+        std::printf("%d %d %d %d%c", s.count, s.rgb[0], s.rgb[1], s.rgb[2],
+                    pass ? '\n' : ' ');
+      }
+    }
+    return 0;
+  }
   if (args.size() == 4 && args[1] == "--atlas") {
     if (!loadPack(args[2]) || !cast.first().metal())
       return 6;

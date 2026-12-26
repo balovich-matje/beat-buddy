@@ -32,7 +32,7 @@ def landmarks(image):
             np.median(y[hips]), height, y.max(), np.median(x[y >= y.max()-3]) - 159.5]
 
 
-def analyze(trace, atlas, facing, fps):
+def analyze(trace, atlas, facing, fps, toes=None):
     # Sample-and-hold. Interpolating the keys would hide short-lived poses.
     t = np.arange(trace[0, 0], trace[-1, 0], 1000 / fps)
     sample = trace[np.searchsorted(trace[:, 0], t, side='right') - 1]
@@ -58,6 +58,31 @@ def analyze(trace, atlas, facing, fps):
         events.append(dict(kind=kind, ms=round(t[j]), start=round(t[i]),
                            poses=[int(ids[i]), int(ids[j])], value=round(float(value), 2),
                            beat=round(float(sample[j, 5]), 3)))
+
+    # The glide exchanges support every two beats. Sample each drawing
+    # at mid-hold so easing through the transfer does not count as a slip.
+    if toes:
+        beat = sample[:, 5]
+        stride = np.floor(beat / 2)
+        boundaries = np.r_[0, np.flatnonzero(np.diff(stride)) + 1, len(beat)]
+        for a, b in zip(boundaries, boundaries[1:]):
+            if not active[a:b].all() or ids[b-1] != 210 or ids[a] not in (207, 217):
+                continue
+            positions = []
+            for slot in range(4):
+                phase = beat[a:b] - 2 * stride[a] - (slot + .5) / 2
+                j = a + int(np.argmin(abs(phase)))
+                toe = toes.get(str(ids[j]))
+                if toe is None or abs(phase[j-a]) > .12:
+                    break
+                positions.append((sample[j, 3] * 200 + sign[j] * toe * 180 / 512) * scale)
+            if len(positions) == 4 and np.ptp(positions) > 2:
+                record('support drift', a, b-1, np.ptp(positions))
+        backward = np.diff(sample[:, 3]) * np.where(
+            (beat[:-1] // 8) % 2 == 0, -1, 1)
+        same_phrase = np.diff(beat // 8) == 0
+        for j in np.flatnonzero(valid & same_phrase & (backward > .00001)):
+            record('travel reversal', j, j+1, backward[j] * 200 * scale)
 
     # Only count sustained near-ground contacts within a single held drawing.
     # A new drawing may transfer weight to the other foot.
@@ -149,11 +174,16 @@ def main():
     parser.add_argument('--baseline', type=Path, help='Previous summary.json from the same inputs')
     parser.add_argument('--styles', nargs='+', choices=STYLES, default=STYLES)
     parser.add_argument('--facing', type=Path)
+    parser.add_argument('--toes', type=Path, help='Unmirrored toe X offsets on a 512 px canvas')
     parser.add_argument('--out', type=Path, default=ROOT/'.build/motion')
     args = parser.parse_args()
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
     facing = json.loads(args.facing.read_text()) if args.facing else {}
+    toes = json.loads(args.toes.read_text()) if args.toes else None
+    if toes:
+        skin = json.loads((args.pack/'pack.json').read_text())['skins'][0]
+        toes = {k: v * skin.get('scale', 1) for k, v in toes.items()}
     exe = build()
     env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
     subprocess.run([exe, '--atlas', args.pack, out/'atlas.png'], check=True, env=env)
@@ -188,7 +218,8 @@ def main():
                 (out/f'{case}-{style}.txt').write_bytes(data)
                 for fps in (30, 60):
                     key = f'{case} {style} {fps}fps'
-                    result, frames = analyze(trace, atlas, facing, fps)
+                    result, frames = analyze(trace, atlas, facing, fps,
+                                             toes if count == 219 and style == "Shuffle" else None)
                     if case != 'live' and style in ('Headbanging', 'Metal'):
                         period = 60000 / int(case)
                         down = frames[:, 1] == (143 if style == 'Headbanging' else 199)

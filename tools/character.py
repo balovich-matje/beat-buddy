@@ -195,6 +195,8 @@ def check(folder, work, slug, name, count, scale=1):
     pack = json.loads((folder / "pack.json").read_text(encoding="utf8"))
     for skin in pack.get("skins", []):
         skin.setdefault("scale", 1)
+        if skin.get("hairTone") == "dark-brown":
+            del skin["hairTone"]
     if pack != manifest(slug, name, count, scale):
         raise ValueError("Manifest mismatch. Check name, slug and ordered footwork paths.")
     previews = {bg: Image.new("RGB", (960, 120*((count+7)//8)), bg)
@@ -314,7 +316,21 @@ def main():
     if args.action == "check" and args.legacy:
         return check(folder, work, slug, name, 31)
     check(folder, work, slug, name, count)
-    if args.action == "export":
+    skin = json.loads((folder / "pack.json").read_text())["skins"][0]
+    if skin.get("hairTone") == "dark-brown":
+        # Use the same material implementation for app and CLI exports.
+        import os
+        import subprocess
+        from palette_test import audit, build
+        exe = build()
+        audit(exe, folder, work / "palette.json")
+        if args.action == "export":
+            archive = work / (slug + ".bbpack")
+            subprocess.run([exe, "--export-pack", folder, archive], check=True,
+                           env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
+            inspect_pack(archive)
+            print("Exported", archive)
+    elif args.action == "export":
         export(folder, work, name, count)
 
 

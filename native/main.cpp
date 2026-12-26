@@ -1332,7 +1332,8 @@ int main(int argc, char **argv) {
           rhythm.drop = j >= 112;
           auto step = danceStep(cast[i], rhythm, dance);
           if (step.frame < 31 || step.frame >= cast[i].frames.size() ||
-              std::abs(step.slide) > .13 || ui.current()->grab().isNull())
+              std::abs(step.slide) > (dance == 1 && cast[i].glide() ? .166 : .13) ||
+              ui.current()->grab().isNull())
             return 12;
         }
       }
@@ -1653,6 +1654,21 @@ int main(int argc, char **argv) {
         cast.last().name != sampleSkin.name)
       return 33;
     cast.removeLast();
+    // The brown material preserves alpha and leaves neutral armour,
+    // skin and the lower half of the sprite unchanged.
+    {
+      QImage probe(64, 100, QImage::Format_ARGB32);
+      probe.fill(qRgb(90, 69, 64));
+      probe.setPixel(3, 5, qRgb(175, 175, 175));
+      probe.setPixel(4, 6, qRgb(251, 195, 162));
+      probe.setPixel(0, 1, qRgba(90, 69, 64, 88));
+      HairTone::shade(probe);
+      if (qRed(probe.pixel(2, 8)) >= 90 || qAlpha(probe.pixel(0, 1)) != 88 ||
+          probe.pixel(3, 5) != qRgb(175, 175, 175) ||
+          probe.pixel(4, 6) != qRgb(251, 195, 162) ||
+          probe.pixel(5, 80) != qRgb(90, 69, 64))
+        return 76;
+    }
     // Full phrases must pivot through diagonals, including at the wrap.
     for (int bpm : {95, 130, 195}) {
       Beat sample;
@@ -1665,9 +1681,11 @@ int main(int argc, char **argv) {
         sample.motion = tick % 121 < 20 ? Motion::Rest : Motion::Dance;
         auto key = Glide::shuffle(sample);
         int angle = int(Glide::facing(key.frame)) * (key.reverse ? 1 : -1);
-        if (std::abs(angle - priorAngle) > 1 || std::abs(key.slide) > .13 ||
+        if (std::abs(angle - priorAngle) > 1 || std::abs(key.slide) > .166 ||
             (tick && std::abs(key.slide - prior.slide) > .015))
           return 74;
+        if (tick && (key.slide - prior.slide) * (((tick - 1) / 512) % 2 ? -1 : 1) < -1e-6)
+          return 77;
         prior = key;
         priorAngle = angle;
         seen.insert(key.frame);

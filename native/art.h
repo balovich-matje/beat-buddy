@@ -1,6 +1,7 @@
 #pragma once
 #include "audio.h"
 #include "language.h"
+#include "palette.h"
 #include <QtWidgets>
 struct Skin {
   QString name;
@@ -35,7 +36,7 @@ struct Skin {
   }
 };
 QList<Skin> cast;
-bool loadPack(QString dir) {
+bool loadPack(QString dir, bool materials = true) {
   QDir root(dir);
   QFile file(root.filePath("pack.json"));
   if (!file.open(QFile::ReadOnly) || file.size() > 1000000)
@@ -75,6 +76,8 @@ bool loadPack(QString dir) {
       // Keep native detail through the final high-DPI paint.
       if (im.width() > 512 || im.height() > 512)
         im = im.scaled(512, 512, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+      if (materials && value["hairTone"].toString() == "dark-brown")
+        HairTone::shade(im);
       skin.frames << QPixmap::fromImage(im);
       return true;
     };
