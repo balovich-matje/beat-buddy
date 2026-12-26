@@ -8,7 +8,7 @@
 class Pulse {
   static constexpr int hz = 50;
   static constexpr int capacity = 6 * hz;
-  static constexpr int minBpm = 90, maxBpm = 180;
+  static constexpr int minBpm = 90, maxBpm = 220;
   static constexpr int longestLag = 4 * 60 * hz / minBpm + 2;
   std::array<double, capacity> onset{}, weight{};
   double target = 0;
@@ -63,10 +63,52 @@ class Pulse {
     for (int bpm = minBpm; bpm <= maxBpm; bpm++) {
       auto &value = support[bpm - minBpm];
       value += (locked ? .12 : .4) * (score(bpm) - value);
-      if (value > bestScore) {
+      if (bpm <= 180 && value > bestScore) {
         bestScore = value;
         best = bpm;
       }
+    }
+    // A fast four-on-the-floor pulse can also produce peaks at half
+    // speed and at two thirds (three fast beats span two slower ones).
+    // Require both aliases before overriding a plausible ordinary tempo.
+    int fast = 181;
+    auto evidence = [&](int bpm) { return support[bpm - minBpm]; };
+    for (int bpm = fast + 1; bpm <= maxBpm; ++bpm)
+      if (evidence(bpm) > evidence(fast))
+        fast = bpm;
+    const double strength = evidence(fast);
+    const bool triplet = std::abs(best * 1.5 - fast) < 4;
+    // Evenly spaced strong accents can also support a direct fast
+    // reading. Reject a loud kick alternating with a much weaker hat.
+    double even = 0, odd = 0, total = 0;
+    if (strength > 1.25) {
+      const double period = 60. * hz / fast;
+      const int peak =
+          int(std::max_element(weight.begin(), weight.begin() + count) -
+              weight.begin());
+      for (int i = 0; i < count; ++i) {
+        total += weight[i];
+        const double beat = (i - peak) / period;
+        if (std::abs(beat - std::round(beat)) < .15)
+          (int(std::round(beat)) % 2 ? odd : even) += weight[i];
+      }
+    }
+    const bool direct = even + odd > .75 * total &&
+                        std::min(even, odd) > .82 * std::max(even, odd) &&
+                        strength > 1.25 && strength >= .92 * bestScore &&
+                        corr[int(std::round(60. * hz / fast))] > .45;
+    // Keep an established fast pulse through weaker sections as long
+    // as the fast peak stays close and explains the slower subdivision.
+    const bool coast = locked && tempo > 180 && std::abs(tempo - fast) < 4 &&
+                       triplet && strength > .32 && strength > .72 * bestScore;
+    if (direct || coast ||
+        (triplet && (!locked || std::abs(2 * tempo - fast) > 4) &&
+         bestScore > 1.02 * strength && strength > .55 &&
+         strength > .73 * bestScore &&
+         evidence((fast + 1) / 2) > .47 * strength &&
+         evidence((2 * fast + 1) / 3) > .44 * strength)) {
+      best = fast;
+      bestScore = strength * 1.4;
     }
     if (bestScore < .22) {
       votes = 0;
@@ -152,7 +194,7 @@ public:
     // correlation. Keep it for phase, but let repeated sounds set the tempo.
     if (attack > .001) {
       if (!locked && silence >= hz && attack > .25)
-        settling = 7; // 140 ms, shorter than half a beat at 180 BPM.
+        settling = 7; // 140 ms of startup transients.
       silence = 0;
     } else if (silence < hz)
       ++silence;

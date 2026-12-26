@@ -52,13 +52,27 @@ int main() {
       returning.bassEntrance();
     const double before = returning.beat();
     returning.advance(accent, accent);
-    if (i >= 507 && (returning.beat() <= before ||
-                     returning.beat() - before > .063))
+    if (i >= 507 &&
+        (returning.beat() <= before || returning.beat() - before > .063))
       return 7;
   }
   if (std::abs(std::remainder(returning.beat() - .05, 1.)) > .05 ||
       std::abs(returning.bpm() - 150) > 2)
     return 8;
+
+  // Avoid half-time locks on rapid, evenly spaced accents while
+  // retaining slower pulses with much softer offbeats.
+  for (int bpm : {95, 110, 130, 175, 195, 200, 220}) {
+    Pulse rapid;
+    for (int i = 0; i < 900; ++i) {
+      bool kick = i * bpm / 3000 != (i + 1) * bpm / 3000;
+      bool hat = i * bpm / 1500 != (i + 1) * bpm / 1500;
+      double level = kick ? 1. : (hat && bpm <= 110 ? .15 : 0.);
+      rapid.advance(level, level);
+    }
+    if (std::abs(rapid.bpm() - bpm) > 2)
+      return 9;
+  }
 
   // 96 ms audio batches, a 60-ish Hz display and the fastest supported
   // tempo. Every direction change should follow a release pose.
@@ -67,8 +81,8 @@ int main() {
   bool released = false;
   for (int i = 0; i < 600; i++) {
     double now = i * .016;
-    double beat = display.advance((i / 6) * .096 * 3, 180, now);
-    if (beat < previous || std::abs(beat - now * 3) > .3)
+    double beat = display.advance((i / 6) * .096 * 220 / 60., 220, now);
+    if (beat < previous || std::abs(beat - now * 220 / 60.) > .36)
       return 3;
     if (int(beat) != int(previous)) {
       if (!released)

@@ -1,5 +1,6 @@
 """Offline pose and travel audit. See native/MUSIC_TESTS.md."""
 import argparse
+import hashlib
 import io
 import json
 import os
@@ -11,9 +12,9 @@ import numpy as np
 from PIL import Image
 
 if __package__:
-    from .music_test import build, ROOT, STYLES, timing
+    from .music_test import build, PRIVATE, ROOT, STYLES, timing
 else:
-    from music_test import build, ROOT, STYLES, timing
+    from music_test import build, PRIVATE, ROOT, STYLES, timing
 
 
 def landmarks(image):
@@ -85,6 +86,34 @@ def analyze(trace, atlas, facing, fps):
                 events=events), sample
 
 
+def beat_audit(frames, style, label):
+    """Compare the detector, style clock and rendered accents independently."""
+    start, end = 1000 * label['from'], 1000 * label['to']
+    period = 60000 / label['bpm']
+    anchor = label['phase_ms']
+    grid = np.arange(anchor + np.ceil((start-anchor)/period)*period, end, period)
+    if start < 0 or end > frames[-1, 0] + 34 or not len(grid):
+        raise ValueError('Beat reference outside sampled track or empty')
+    live = (frames[1:, 7] > 0) & (frames[:-1, 7] > 0)
+
+    def score(edges):
+        times = frames[1:, 0][edges & live]
+        times = times[(times >= start) & (times < end)]
+        return dict(count=len(times), **timing(times, grid, period))
+
+    result = dict(start=label['from'], expected=len(grid),
+                  input_clock=score(np.diff(np.floor(frames[:, 6])) > 0),
+                  style_clock=score(np.diff(np.floor(frames[:, 5])) > 0))
+    poses = frames[:, 1].astype(int)
+    if style in ('Metal', 'Headbanging'):
+        down = poses == (199 if style == 'Metal' else 143)
+        result['impact'] = score(down[1:] & ~down[:-1])
+    elif style == 'Dab':
+        # Side changes mark the hit even when the hair follow-through is absent.
+        result['impact'] = score(np.diff((poses-95)//4) != 0)
+    return result
+
+
 def review(path, rows):
     # Use the actual sampled keys at their original cadence, including holds.
     html = """<!doctype html><meta charset=utf-8><title>Motion review</title>
@@ -134,8 +163,15 @@ def main():
     reports, clips, failures, summary = {}, [], [], {}
     baseline = json.loads(args.baseline.read_text()) if args.baseline else {}
     with tempfile.TemporaryDirectory() as tmp:
-        cases = {str(b): ['--grid', str(b)] for b in (95, 132, 175)}
+        cases = {str(b): ['--grid', str(b)] for b in (95, 132, 175, 195)}
+        references = {}
         if args.track:
+            labels = PRIVATE/'labels.json'
+            if labels.exists():
+                key = hashlib.sha256(args.track.read_bytes()).hexdigest()
+                for label in json.loads(labels.read_text()).get(key, []):
+                    if label['kind'] in ('head', 'metal'):
+                        references[(label['from'], label['to'], label['bpm'], label['phase_ms'])] = label
             pcm = Path(tmp)/'track.raw'
             subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-i', args.track,
                             '-ac', '1', '-ar', '48000', '-f', 'f32le', pcm], check=True)
@@ -164,6 +200,8 @@ def main():
                         result['steady'] = steady
                         if steady['missed'] or steady['extra'] or steady['median_ms'] > 50:
                             failures.append(key)
+                    if references:
+                        result['beats'] = [beat_audit(frames, style, ref) for ref in references.values()]
                     reports[key] = result
                     events = result['events']
                     counts = {}
@@ -177,6 +215,11 @@ def main():
                                           frames=window.round(5).tolist(), fps=fps))
                     summary[key] = dict(counts, changes=result['changes'], skipped=result['skipped'],
                                         annotated=result['annotated'])
+                    for window in result.get('beats', []):
+                        for name in ('input_clock', 'style_clock', 'impact'):
+                            if name in window:
+                                for metric, value in window[name].items():
+                                    summary[key][f"{window['start']}s {name} {metric}"] = value
                     if 'accents' in result:
                         summary[key].update(result['accents'])
                     print(key, result['changes'], 'changes,', result['skipped'], 'skipped', counts)

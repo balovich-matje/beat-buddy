@@ -57,7 +57,7 @@ struct Plan {
     if (energy.size() < 300)
       return;
     double best = 0;
-    for (int bpm = 90; bpm <= 180; bpm++) {
+    for (int bpm = 90; bpm <= 220; bpm++) {
       double p = 6000. / bpm, hist[32] = {};
       for (int i = 1; i < qMin(9000, int(energy.size())); i++)
         hist[qMin(31, int(fmod(i, p) / p * 32))] +=

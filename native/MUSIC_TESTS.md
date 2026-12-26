@@ -57,7 +57,7 @@ python3 tools/motion_test.py Characters/PACK --track "test-tracks/example.mp3" -
 python3 -m unittest tools.test_music_test tools.test_motion_test
 ```
 
-The default runs all styles on 144 beats at 95, 132 and 175 BPM. Beats 8–135 are strong, with a drop on 32–127. The track option instead replays mono audio silently through the native live meter at half gain. Supply an optional pack-specific facing map with `--facing path.json`, e.g. `{"31":-90,"35":0,"56":180}`. Use zero-based runtime IDs, front zero, left negative, back 180. Mirroring is automatic. Unknown pairs are excluded from turns. Check the annotated transition count before comparing.
+The default runs all styles on 144 beats at 95, 132, 175 and 195 BPM. Beats 8–135 are strong, with a drop on 32–127. The track option instead replays mono audio silently through the native live meter at half gain. Supply an optional pack-specific facing map with `--facing path.json`, e.g. `{"31":-90,"35":0,"56":180}`. Use zero-based runtime IDs, front zero, left negative, back 180. Mirroring is automatic. Unknown pairs are excluded from turns. Check the annotated transition count before comparing.
 
 Open `.build/motion/review.html` beside atlas.png for looping examples and frame stepping. Keep these files private. The native trace columns are milliseconds, pose, mirror, slide, lift, style beat, input beat, active, motion. The viewer samples that 16 ms trace at simulated 30 and 60 Hz. It omits idle variations, effects and OS presentation delays. Skipped counts refer to pose runs lost during resampling. They cannot diagnose GPU frame drops.
 
@@ -66,3 +66,7 @@ Read report.json for events and summary.json for counts. Save a copy of the summ
 * Units are pixels per 100 pixels of standing height. Head and hip positions estimate silhouette bands. Hair, raised hands and crouches affect these estimates. Review shifts above 12 and 8 pixels respectively, height changes above 12, turns of at least 90 degrees and one-frame poses.
 * Contact travel flags over two pixels of horizontal movement during a held drawing within 1.5 pixels of standing ground. Intentional glides qualify too. The tool cannot yet distinguish the weight-bearing foot across drawings.
 * Grid Headbanging and Metal check one downstroke per strong beat. Full counts include intensity boundaries. Interior beats 9–135 fail the command on missing or extra hits or median absolute error above 50 ms. Inspect boundary misses separately. Use independently labelled music checks for timing on real songs.
+
+### Beat alignment on a real track
+
+With `--track`, motion review also reads the song's existing timed `head` and `metal` labels in .private/music/labels.json. Duplicate grids are counted once. The `beats` list in report.json separates input beat crossings, the dance's own beat crossings and, for Dab, Headbanging and Metal, visible side changes or downstrokes. Each is scored against the same independent reference at both sample rates. Summary fields include the window start in seconds. A correct detector with missing impacts can indicate deliberate restraint or an animation issue. Inspect the passage before changing choreography. Use steady passages with clear accents and leave room at either end for slightly early and late hits.

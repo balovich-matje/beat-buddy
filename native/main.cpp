@@ -1662,6 +1662,16 @@ int main(int argc, char **argv) {
       if (progress < 0 || progress > .035)
         return 28;
     }
+    // After a fast tempo lock, Shuffle should converge to the kick grid.
+    for (int i = 200; i < 500; ++i) {
+      jitter.bpm = 195;
+      jitter.songBeat = i * .016 * jitter.bpm / 60;
+      double previous = clock.phase;
+      double value = clock.advance(jitter, i * .016).songBeat;
+      if (value <= previous || value - previous > .07 ||
+          (i > 450 && std::abs(std::remainder(value - jitter.songBeat, 1.)) > .02))
+        return 73;
+    }
     for (auto motion : {Motion::Sway, Motion::Dance}) {
       QSet<int> shuffleFrames;
       Beat sample;

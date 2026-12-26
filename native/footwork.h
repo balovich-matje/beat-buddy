@@ -14,6 +14,12 @@ struct ShuffleClock {
       phase = beat;
       motion = music.motion;
       rate = 1.65;
+    } else if (dt > 0 && music.bpm > 180) {
+      // A confirmed fast pulse exceeds the gentle glide speed limit.
+      // Recover phase without trying to replay any accumulated backlog.
+      rate = music.bpm / 60.;
+      const double error = std::remainder(beat - phase - rate * dt, 1.);
+      phase += dt * (rate + 1.5 * error);
     } else if (dt > 0) {
       double speed = qBound(0., (beat - previous) / dt, 3.);
       rate += (speed - rate) * (1 - std::exp(-dt * 2));
@@ -280,7 +286,10 @@ struct HeadbangClock {
   Motion motion = Motion::Rest;
   Beat advance(Beat music) {
     const double input = music.songBeat, delta = input - last;
-    const bool strong = music.drop || music.motion == Motion::Dance || music.bassPulse;
+    // Above the ordinary range, dense kicks can keep bass energy
+    // almost continuous, suppressing the usual pulse contrast.
+    const bool strong = music.drop || music.motion == Motion::Dance ||
+                        music.bassPulse || (music.bpm > 180 && music.metalDrive);
     const int before = int(phase + .035);
     const bool reset = last < 0 || delta < 0 || delta > 1 || tempo <= 0;
     // If the quiet section introduced a 4:3 subdivision, give the

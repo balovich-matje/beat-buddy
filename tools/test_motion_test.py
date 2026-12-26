@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from tools.motion_test import analyze
+from tools.motion_test import analyze, beat_audit
 
 
 class MotionTests(unittest.TestCase):
@@ -35,3 +35,23 @@ class MotionTests(unittest.TestCase):
         self.trace[50:, 7] = 0
         self.trace[50:, 2] = 1
         self.assertEqual(self.events(), [])
+
+    def test_clock_and_missing_swing_are_independent(self):
+        self.trace[:, 5:7] = self.trace[:, 0:1] / 500
+        self.trace[32:34, 1] = 143
+        ref = dict(bpm=120, phase_ms=0, **{'from': .1, 'to': 1.4})
+        score = beat_audit(self.trace, 'Headbanging', ref)
+        self.assertEqual(score['expected'], 2)
+        self.assertEqual(score['input_clock']['missed'], 0)
+        self.assertEqual(score['impact']['missed'], 1)
+        self.assertEqual(score['impact']['median_ms'], 12)
+
+    def test_dab_release_is_not_another_hit(self):
+        self.trace[:, 1] = 95
+        self.trace[29:32, 1] = 98
+        self.trace[32:60, 1] = 100
+        self.trace[60:63, 1] = 102
+        ref = dict(bpm=120, phase_ms=0, **{'from': .1, 'to': 1.4})
+        score = beat_audit(self.trace, 'Dab', ref)
+        self.assertEqual(score['impact']['count'], 2)
+        self.assertEqual(score['impact']['missed'], 0)

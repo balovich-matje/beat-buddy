@@ -213,7 +213,7 @@ public:
       double drive = recent / 50;
       double mix = fullSum / 50;
       // Dense guitar passages can sustain a loud, rhythmic mix even when
-      // the kick is less prominent. Only Metal uses this additional cue.
+      // the kick is less prominent. Fast head swings also use this cue.
       mixPeak = qMax(mix, mixPeak * .9997);
       const double energyGate = state.metalDrive ? .77 : .86;
       state.metalDrive = clock >= 2 && mix > .003 && mix > energyGate * mixPeak &&
@@ -277,6 +277,11 @@ public:
       state.level = qMin(1., peak / qMax(.001, ref));
       state.beat = state.songBeat = pulse.beat();
       state.bpm = pulse.bpm();
+      // Compressed fast kicks can stay dense through a volume change
+      // while the long-term peak is still calibrated to the old level.
+      if (state.bpm > 180 && mix > .003 && drive > .48 * mix &&
+          bassSquares / 50 > 1.04 * drive * drive)
+        state.bassPulse = true;
       state.drop =
           clock - impact < 240 / state.bpm && state.motion == Motion::Dance;
       n = 0;
