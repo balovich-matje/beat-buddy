@@ -14,11 +14,12 @@ from choreography import plan
 ROOT = Path(__file__).resolve().parents[1]
 POSES = json.loads((ROOT / "Template/pack.json").read_text(encoding="utf8"))["poses"]
 BASE = [f"pose{i}.png" for i in range(28)] + ["poseDab.png", "poseEase.png", "poseCenter.png"]
-STEPS = [f"step{i}.png" for i in range(168)]
+STEPS = [f"step{i}.png" for i in range(176)]
 FILES = BASE + STEPS[:128]
 TURN_FILES = BASE + STEPS[:144]
-DASH_FILES = BASE + STEPS
-COUNTS = (31, 63, 79, 95, 111, 127, 143, 159, 175, 199)
+DASH_FILES = BASE + STEPS[:168]
+METAL_FILES = BASE + STEPS
+COUNTS = (31, 63, 79, 95, 111, 127, 143, 159, 175, 199, 207)
 LIMIT = 160 * 1024 * 1024
 
 
@@ -28,9 +29,9 @@ def validate_name(name):
         raise ValueError("Use a nonblank display name up to 256 UTF-8 bytes without control characters.")
 
 
-def prepare(work, name, design, turns=False, dash=False):
+def prepare(work, name, design, turns=False, dash=False, metal=False):
     index = []
-    for n, title, cells in plan(turns, dash):
+    for n, title, cells in plan(turns, dash, metal):
         first = " | ".join(cells[:4])
         second = " | ".join(cells[4:])
         if len(cells) == 7:
@@ -47,7 +48,7 @@ def prepare(work, name, design, turns=False, dash=False):
             f"Top row left to right: {first}\nBottom row left to right: {second}\n")
         (work / f"{n}.txt").write_text(prompt, encoding="utf8")
         for slot, pose in enumerate(cells, 1):
-            index.append(dict(file=DASH_FILES[len(index)], sheet=n, cell=slot, pose=pose))
+            index.append(dict(file=METAL_FILES[len(index)], sheet=n, cell=slot, pose=pose))
         print(title, work / f"{n}.txt", "->", work / f"{n}.png")
     (work / "frames.json").write_text(json.dumps(index, indent=2), encoding="utf8")
 
@@ -66,7 +67,7 @@ def sheets(work, count, pixel_art=False):
     # Avoid softening the drawn pixel clusters during atlas conversion.
     filter_mode = Image.Resampling.NEAREST if pixel_art else Image.Resampling.LANCZOS
     cells = []
-    for n, title, poses in plan(count >= 175, count == 199):
+    for n, title, poses in plan(count >= 175, count >= 199, count == 207):
         if len(cells) == count:
             break
         path = work / f"{n}.png"
@@ -83,6 +84,11 @@ def sheets(work, count, pixel_art=False):
                 cell = sheet.crop(bounds).convert("RGBA")
                 cell.putalpha(cell.getchannel("A").point(lambda a: a if a > 45 else 0))
                 cells.append((cell.crop(cell.getbbox()), size))
+    yield from render_cells(cells, filter_mode)
+
+
+def render_cells(cells, filter_mode, start=0):
+    from PIL import Image
     # Use a single scale in cell coordinates so crouches stay short.
     scale = min(410 * cells[0][1] / cells[0][0].height,
                 min(min(460 / c.height, 486 / c.width) * s for c, s in cells))
@@ -93,7 +99,7 @@ def sheets(work, count, pixel_art=False):
         left = (512 - cell.width) // 2
         # Dab through Caramelldansen share a planted pivot. Extended arms
         # and trailing hair should not shift the boots across the floor.
-        if index >= len(BASE) + 64:
+        if index + start >= len(BASE) + 64:
             soles = cell.getchannel("A").crop((0, cell.height - 20, cell.width, cell.height))
             bounds = soles.point(lambda a: 255 if a > 45 else 0).getbbox()
             if bounds:
@@ -148,7 +154,7 @@ def check(folder, work, slug, name, count, scale=1):
     previews = {bg: Image.new("RGB", (960, 120*((count+7)//8)), bg)
                 for bg in ("black", "white")}
     seen = {}
-    for i, file in enumerate(DASH_FILES[:count]):
+    for i, file in enumerate(METAL_FILES[:count]):
         path = folder / file
         if path.is_symlink() or path.stat().st_size > 2 * 1024 * 1024:
             raise ValueError(file)
@@ -176,13 +182,13 @@ def extract(path, work):
     dest = work / "reference"
     dest.mkdir()
     offset = 0
-    for n, _, poses in plan(len(frames) >= 175, len(frames) == 199):
+    for n, _, poses in plan(len(frames) >= 175, len(frames) >= 199, len(frames) == 207):
         if offset == len(frames):
             break
         sheet = Image.new("RGBA", (2048, 1024))
         for i in range(len(poses)):
             data = frames[offset]
-            (dest / DASH_FILES[offset]).write_bytes(data)
+            (dest / METAL_FILES[offset]).write_bytes(data)
             with Image.open(io.BytesIO(data)) as im:
                 sheet.paste(im.convert("RGBA"), (512*(i%4), 512*(i//4)))
             offset += 1
@@ -196,7 +202,7 @@ def export(folder, work, name, count):
         staged = Path(tmp) / path.name
         with staged.open("wb") as f:
             f.write(struct.pack(">4sId", b"BBP1", count, 1.0))
-            for file in [None] + DASH_FILES[:count]:
+            for file in [None] + METAL_FILES[:count]:
                 data = name.encode() if file is None else (folder / file).read_bytes()
                 f.write(struct.pack(">I", len(data)))
                 f.write(data)
@@ -211,6 +217,7 @@ def main():
     parser.add_argument("slug")
     parser.add_argument("value", help="display name, or local .bbpack path for extract")
     parser.add_argument("--design", default="", help="character description for every prompt")
+    parser.add_argument("--metal", action="store_true", help="include all 26 sheets")
     parser.add_argument("--dash", action="store_true", help="include turns and Dash Wave sheets 21–25")
     parser.add_argument("--turns", action="store_true", help="include optional Jumpstyle sheets 21 and 22")
     parser.add_argument("--legacy", action="store_true", help="check an old 31-frame toolkit pack")
@@ -222,9 +229,9 @@ def main():
         parser.error("--pixel-art applies only to build")
     if args.v09 and (args.action not in ("build", "check", "export") or args.legacy):
         parser.error("--v09 requires build, check or export without --legacy")
-    if (args.turns or args.dash) and (args.v09 or args.legacy or args.action == "extract"):
-        parser.error("--turns or --dash needs a full pack and is automatic for extract")
-    count = 143 if args.v09 else 199 if args.dash else 175 if args.turns else len(FILES)
+    if (args.turns or args.dash or args.metal) and (args.v09 or args.legacy or args.action == "extract"):
+        parser.error("--turns, --dash or --metal needs a full pack and is automatic for extract")
+    count = 143 if args.v09 else 207 if args.metal else 199 if args.dash else 175 if args.turns else len(FILES)
     if args.legacy and args.action != "check":
         parser.error("--legacy is only available for check")
     slug, name = args.slug, args.value
@@ -237,14 +244,14 @@ def main():
         return extract(Path(name), work)
     validate_name(name)
     if args.action == "prepare":
-        return prepare(work, name, args.design, args.turns, args.dash)
+        return prepare(work, name, args.design, args.turns, args.dash, args.metal)
     if args.action == "build":
         if folder.exists():
             parser.error("Pack exists. Use a fresh slug or back it up before rebuilding.")
         with tempfile.TemporaryDirectory(dir=folder.parent) as tmp:
             stage = Path(tmp) / "pack"
             stage.mkdir()
-            for file, im in zip(DASH_FILES[:count], sheets(work, count, args.pixel_art)):
+            for file, im in zip(METAL_FILES[:count], sheets(work, count, args.pixel_art)):
                 im.save(stage / file)
             (stage / "pack.json").write_text(json.dumps(manifest(slug, name, count), indent=2),
                                              encoding="utf8")

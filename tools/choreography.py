@@ -88,8 +88,13 @@ DASH_SHEETS = [
 ]
 
 
-def plan(turns=False, dash=False):
+def plan(turns=False, dash=False, metal=False):
+    dash = dash or metal
     sheets = SHEETS + (TURN_SHEETS if turns or dash else []) + (DASH_SHEETS if dash else [])
+    if metal:
+        sheets.append(("Metal · both hands hold horns by shoulders throughout, feet planted",
+                       "fold forward hair down | rise hair left | hair flying up | chin back",
+                       "settle upright | dive hair right | soft left tilt | soft right tilt"))
     for number, (title, top, bottom) in enumerate(sheets, 1):
         cells = top.split(" | ") + bottom.split(" | ")
         if len(cells) != 8:

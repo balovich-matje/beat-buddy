@@ -1,4 +1,6 @@
-# Create a character with up to ten dances
+# Create a character with up to eleven dances
+
+For Metal use `--metal` for prepare, build, check and export. Sheet 26 adds eight planted horns poses after Dash Wave. The resulting 207-frame archive requires a Metal-capable app build. Use `--dash` for compatibility with v0.13.0.
 
 For all ten dances in v0.11.0, append `--dash` to prepare, build, check and export. Follow the same steps with 25 sheets and 199 frames. The instructions below default to the nine-dance format for compatibility.
 

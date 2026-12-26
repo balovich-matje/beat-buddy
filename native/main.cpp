@@ -110,7 +110,8 @@ struct Overlay : QWidget {
     int style = id ? ownDance : setting("dance");
     const auto &s = cast[skin];
     if ((style == 5 && !s.armSteps) || (style == 6 && !s.industrialSteps) ||
-        (style >= 7 && !s.bonusSteps()) || (style == 9 && !s.dashWave()))
+        (style >= 7 && !s.bonusSteps()) || (style == 9 && !s.dashWave()) ||
+        (style == 10 && !s.metal()))
       return 3;
     return style;
   }
@@ -257,7 +258,7 @@ struct Overlay : QWidget {
         Beat music = rhythm;
         if (dance == 1 && liveShuffleBeat)
           music = *liveShuffleBeat;
-        if (dance == 7 && headBeat)
+        if ((dance == 7 || dance == 10) && headBeat)
           music = *headBeat;
         auto step = dance == 9 ? dashWave(music, waveMotif)
                                : danceStep(cast[skin], music, dance);
@@ -353,6 +354,8 @@ struct Studio : QWidget {
       names << "Headbanging" << "Caramelldansen";
     if (skin.dashWave())
       names << "Dash Wave";
+    if (skin.metal())
+      names << "Metal";
     return names;
   }
   QLabel status;
@@ -619,7 +622,7 @@ struct Studio : QWidget {
         btn->setStyleSheet("QToolButton { padding-top:14px; }");
         btn->setToolTip(skin.coverage());
         btn->setAccessibleDescription(skin.coverage());
-        if (!skin.dashWave()) {
+        if (!skin.metal()) {
           auto *badge = new QLabel(uiText("Incomplete"), btn);
           badge->setObjectName("incomplete");
           badge->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -1314,7 +1317,7 @@ int main(int argc, char **argv) {
       ui.selectSkin(cast[i].name);
       if (ui.danceNames().at(2) != "Jumpstyle")
         return 11;
-      const int styles = cast[i].dashWave() ? 10 : cast[i].bonusSteps() ? 9 : cast[i].industrialSteps ? 7
+      const int styles = cast[i].metal() ? 11 : cast[i].dashWave() ? 10 : cast[i].bonusSteps() ? 9 : cast[i].industrialSteps ? 7
                           : cast[i].armSteps ? 6 : 4;
       if (cast[i].bonusSteps() && ui.danceNames().size() != styles)
         return 44;
@@ -1574,7 +1577,7 @@ int main(int argc, char **argv) {
       }
     }
     // Check all pack generations even in builds without bundled art.
-    for (int count : {143, 159, 175, 199}) {
+    for (int count : {143, 159, 175, 199, 207}) {
       QSet<int> bonus, accents;
       Beat test;
       test.motion = Motion::Dance;
@@ -1724,7 +1727,7 @@ int main(int argc, char **argv) {
     for (auto *card : ui.cards) {
       auto &skin = cast[card->property("idx").toInt()];
       if (card->iconSize() != QSize(90, 72) || card->toolTip().isEmpty() ||
-          bool(card->findChild<QLabel *>("incomplete")) == skin.dashWave())
+          bool(card->findChild<QLabel *>("incomplete")) == skin.metal())
         return 60;
     }
     if (ui.packFooter.isHidden() || ui.packFooter.findChildren<QPushButton *>().size() != 3)

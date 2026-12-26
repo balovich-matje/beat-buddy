@@ -13,7 +13,7 @@ struct Replay {
   WaveClock wave;
   HeadbangClock head;
   Replay() {
-    skin.frames.resize(199);
+    skin.frames.resize(207);
     skin.hasFootwork = skin.extendedSteps = skin.shuffleSteps = skin.armSteps =
         skin.industrialSteps = true;
   }
@@ -34,7 +34,7 @@ struct Replay {
     std::printf("%d %.4f %.5f %d %d %.4f %.5f %d %d", ms, raw.bpm, raw.songBeat,
                 int(raw.motion), raw.drop, h.bpm, h.songBeat, int(h.motion),
                 motif);
-    for (int style = 0; style < 10; ++style) {
+    for (int style = 0; style < 11; ++style) {
       if (!raw.active) {
         std::printf(" 6");
         continue;
@@ -42,7 +42,7 @@ struct Replay {
       auto step = style == 9 ? dashWave(raw, motif)
                              : danceStep(skin,
                                          style == 1   ? glide
-                                         : style == 7 ? h
+                                         : (style == 7 || style == 10) ? h
                                                       : raw,
                                          style);
       if (step.frame < 0 || step.frame >= skin.frames.size() ||

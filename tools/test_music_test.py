@@ -15,14 +15,25 @@ class ReplayTests(unittest.TestCase):
         self.assertEqual(poses(np.ones(10)), [1, 0, 0, 160, 0])
 
     def test_localized_changes(self):
-        a = np.zeros((1000, 19))
+        a = np.zeros((1000, 20))
         a[:, 0] = np.arange(len(a)) * 16
         old = windows(a)
         a[625:, 13] = np.arange(375) % 5
         self.assertEqual(compare(old, windows(a))[0][:2], ["10", "Dab"])
 
+    def test_missing_phrase_context(self):
+        a = np.zeros((625, 20))
+        a[:, 0] = np.arange(len(a)) * 16 + 10000
+        a[:, 1] = 120
+        label = {"kind": "arms", "from": 11, "to": 18, "bpm": 120}
+        self.assertEqual(assess(a, label)["status"], "review")
+        label["needs_start_s"] = 5
+        self.assertEqual(assess(a, label)["status"], "pass")
+        a[:, 8] = -1
+        self.assertEqual(assess(a, label)["status"], "review")
+
     def test_alignment(self):
-        a = np.zeros((625, 19))
+        a = np.zeros((625, 20))
         a[:, 0] = np.arange(len(a)) * 16
         a[:, 5] = 120
         label = {"kind": "head", "from": 0, "to": 10, "bpm": 120, "phase_ms": 250}

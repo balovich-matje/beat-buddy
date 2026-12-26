@@ -416,13 +416,31 @@ inline Step bonusDance(const Beat &music, int dance, bool singleAccent = false) 
   return {151 + key, false, 0., 0.};
 }
 
+// The hands stay raised throughout. Only the torso and hair change
+// direction between impacts. The head clock gates intensity on the beat.
+inline Step metalDance(const Beat &music) {
+  const double cycle = music.songBeat + .035;
+  const int beat = int(cycle);
+  const double phase = cycle - beat;
+  int key;
+  if (music.motion == Motion::Dance || music.drop) {
+    const bool fast = music.bpm >= 160;
+    key = phase < .24 ? 0 : phase < .46 ? 1 : phase < .69 ? 2
+          : phase < .84 && !fast ? (beat % 2 ? 3 : 4) : 5;
+  } else {
+    // Gentle side-to-side nod while waiting for the next kick phrase.
+    key = phase < .5 ? (beat % 2 ? 6 : 7) : 4;
+  }
+  return {199 + key, false, 0., 0.};
+}
+
 inline Step freestyle(const Beat &music, int frames) {
   double b = music.songBeat;
   int beat = int(b);
   double phase = b - beat;
   bool quiet = music.motion == Motion::Rest && !music.drop;
   bool strong = music.motion == Motion::Dance || music.drop;
-  if (frames == 199 && quiet && (beat / 4) % 2 == 0)
+  if (frames >= 199 && quiet && (beat / 4) % 2 == 0)
     return {175 + int(b * 2) % 8, false, 0., 0.};
   Step step = footwork(music, 1, true, true, frames >= 175, /*allowSpin=*/false);
   // Arrive on beat two, hold one beat for a hit, then ease into the

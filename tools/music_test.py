@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / ".build/music"
 PRIVATE = ROOT / ".private/music"
 STYLES = ["Freestyle", "Shuffle", "Jumpstyle", "Groove", "Dab", "Tecktonik",
-          "Industrial", "Headbanging", "Caramelldansen", "Dash Wave"]
+          "Industrial", "Headbanging", "Caramelldansen", "Dash Wave", "Metal"]
 RATE = 48000
 VERSION = 1
 
@@ -40,7 +40,7 @@ def trace(exe, *args):
     data = subprocess.check_output([exe, *map(str, args)], timeout=240,
                                    env=dict(os.environ, QT_QPA_PLATFORM="offscreen"))
     a = np.loadtxt(io.BytesIO(data), ndmin=2)
-    if len(a) < 2 or a.shape[1] != 19 or not np.isfinite(a).all() or np.any(np.diff(a[:, 0]) <= 0):
+    if len(a) < 2 or a.shape[1] != 9 + len(STYLES) or not np.isfinite(a).all() or np.any(np.diff(a[:, 0]) <= 0):
         raise ValueError("Invalid or empty native trace")
     return a
 
@@ -87,7 +87,7 @@ def windows(a):
         bpm = w[:, 1]
         result[str(int(w[0, 0] // 10000) * 10)] = [
             round(float(np.median(bpm)), 1), round(float(np.ptp(bpm)), 1),
-            *[poses(w[:, i]) for i in range(9, 19)]]
+            *[poses(w[:, i]) for i in range(9, 9 + len(STYLES))]]
     return result
 
 
@@ -129,15 +129,17 @@ def assess(a, label):
     w = a[(a[:, 0] >= lo) & (a[:, 0] < hi)]
     if not len(w):
         raise ValueError("Empty annotation window")
-    down = np.isin(abs(a[:, 16]), [143, 147])
+    down = abs(a[:, 19]) == 199 if kind == "metal" else np.isin(abs(a[:, 16]), [143, 147])
     hits = a[np.flatnonzero(np.diff(down.astype(int)) == 1)+1, 0]
     hits = hits[(hits >= lo) & (hits < hi)]
     bpm = label["bpm"]
-    measured = w[:, 5 if kind in ("head", "quiet") else 1]
+    measured = w[:, 5 if kind in ("head", "metal", "quiet") else 1]
     result = dict(bpm=round(float(np.median(measured)), 2),
                   within_3bpm=round(float(np.mean(abs(measured-bpm) <= 3)), 3))
     good = result["within_3bpm"] >= .85
-    if kind == "head":
+    if kind == "tempo":
+        pass
+    elif kind in ("head", "metal"):
         period = 60000 / bpm
         offset = label["phase_ms"]
         grid = np.arange(offset + np.ceil((lo-offset)/period)*period, hi, period)
@@ -150,6 +152,11 @@ def assess(a, label):
         good &= len(hits) <= 1
     elif kind in ("wave", "hips", "arms"):
         mask = {"wave": w[:, 8] == -1, "hips": w[:, 8] == 0, "arms": w[:, 8] > 0}[kind]
+        # A mid-song listener did not hear the earlier sections. Check
+        # active motion instead of assuming a particular section number.
+        if kind in ("hips", "arms") and a[0, 0] > label.get("needs_start_s", float("inf")) * 1000:
+            mask = w[:, 8] >= 0
+            result["target"] = "any active motif"
         result["fraction"] = round(float(np.mean(mask)), 3)
         good &= result["fraction"] >= .8
     elif kind == "entrance":

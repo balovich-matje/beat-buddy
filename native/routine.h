@@ -3,6 +3,8 @@
 #include "footwork.h"
 
 inline Step danceStep(const Skin &skin, const Beat &music, int dance) {
+  if (dance == 10 && skin.metal())
+    return metalDance(music);
   if (dance == 0 && skin.industrialFootwork())
     return freestyle(music, skin.frames.size());
   if (dance == 9 && skin.dashWave())
