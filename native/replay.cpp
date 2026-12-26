@@ -6,6 +6,7 @@
 
 namespace {
 constexpr int rate = 48000, frameMs = 16, stride = rate * frameMs / 1000;
+int motionStyle = -1;
 struct Replay {
   Skin skin;
   LiveBeatDisplay display;
@@ -31,23 +32,32 @@ struct Replay {
     auto glide = live && raw.active ? shuffle.advance(raw, now) : raw;
     if (ms < 0)
       return;
+    auto musicFor = [&](int style) -> const Beat & {
+      return style == 1 ? glide : (style == 7 || style == 10) ? h : raw;
+    };
+    auto stepFor = [&](int style) {
+      if (!raw.active)
+        return Step{6, false, 0, 0};
+      auto step = style == 9 ? dashWave(raw, motif)
+                             : danceStep(skin, musicFor(style), style);
+      if (step.frame < 0 || step.frame >= skin.frames.size() ||
+          !std::isfinite(step.slide) || !std::isfinite(step.lift))
+        qFatal("Invalid dance step");
+      return step;
+    };
+    if (motionStyle >= 0) {
+      const Beat &music = musicFor(motionStyle);
+      const Step step = stepFor(motionStyle);
+      std::printf("%d %d %d %.7f %.7f %.6f %.6f %d %d\n", ms, step.frame,
+                  step.reverse, step.slide, step.lift, music.songBeat,
+                  raw.songBeat, raw.active, int(music.motion));
+      return;
+    }
     std::printf("%d %.4f %.5f %d %d %.4f %.5f %d %d", ms, raw.bpm, raw.songBeat,
                 int(raw.motion), raw.drop, h.bpm, h.songBeat, int(h.motion),
                 motif);
     for (int style = 0; style < 11; ++style) {
-      if (!raw.active) {
-        std::printf(" 6");
-        continue;
-      }
-      auto step = style == 9 ? dashWave(raw, motif)
-                             : danceStep(skin,
-                                         style == 1   ? glide
-                                         : (style == 7 || style == 10) ? h
-                                                      : raw,
-                                         style);
-      if (step.frame < 0 || step.frame >= skin.frames.size() ||
-          !std::isfinite(step.slide) || !std::isfinite(step.lift))
-        qFatal("Invalid dance step");
+      const auto step = stepFor(style);
       std::printf(" %d", step.reverse ? -step.frame : step.frame);
     }
     std::puts("");
@@ -78,6 +88,52 @@ int fileTrace(const QString &path) {
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
   auto args = app.arguments();
+  if (args.size() == 4 && args[1] == "--atlas") {
+    if (!loadPack(args[2]) || !cast.first().metal())
+      return 6;
+    const auto &skin = cast.first();
+    // 200 px overlay, default orientation, no shadow or effects.
+    QImage atlas(16 * 320, 13 * 320, QImage::Format_ARGB32_Premultiplied);
+    atlas.fill(Qt::transparent);
+    QPainter painter(&atlas);
+    for (int i = 0; i < skin.frames.size(); ++i) {
+      auto sprite = skin.frames[i].scaled(
+          int(180 * skin.scale + .5), int(180 * skin.scale + .5),
+          Qt::KeepAspectRatio, Qt::SmoothTransformation);
+      const double foot = 180 * 42. / 512;
+      painter.drawPixmap(QPointF(320 * (i % 16) + 160 - sprite.width() / 2,
+                                 320 * (i / 16) + 254 +
+                                     foot * (skin.scale - 1) - sprite.height() -
+                                     (i == 4 ? 25 * skin.scale : 0)),
+                         sprite);
+    }
+    painter.end();
+    return atlas.save(args[3]) ? 0 : 7;
+  }
+  if (args.size() >= 4 && args[1] == "--motion") {
+    bool ok;
+    motionStyle = args[2].toInt(&ok);
+    if (!ok || motionStyle < 0 || motionStyle >= 11)
+      return 2;
+    args.remove(1, 2);
+    if (args.size() == 3 && args[1] == "--grid") {
+      const int bpm = args[2].toInt();
+      if (bpm < 40 || bpm > 240)
+        return 2;
+      Replay replay;
+      Beat beat;
+      beat.active = true;
+      beat.bpm = bpm;
+      for (int ms = 0; ms * bpm < 144 * 60000; ms += frameMs) {
+        beat.songBeat = beat.beat = ms * bpm / 60000.;
+        beat.motion =
+            beat.beat < 8 || beat.beat >= 136 ? Motion::Rest : Motion::Dance;
+        beat.drop = beat.beat >= 32 && beat.beat < 128;
+        replay.trace(beat, ms, ms / 1000., false);
+      }
+      return 0;
+    }
+  }
   if (args.size() == 2)
     return fileTrace(args[1]);
   if (args.size() != 5)

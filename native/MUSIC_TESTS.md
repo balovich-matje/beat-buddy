@@ -46,3 +46,23 @@ Use seconds from song start, end exclusive. Choose a beat anchor independently b
 * `entrance` expects Dash Wave activity within 1.5 seconds. Use `wave`, `hips` or `arms` for at least 80% of a section in that motif. On hips or arms labels set `needs_start_s` to the time of the earlier phrase required for exact matching. If playback starts later the test checks for active movement and reports the change of target.
 
 Keep reference sections stable across comparisons. Treat thresholds as review prompts. Watch a sample of both changed and unchanged passages before deciding what looks good.
+
+## Motion review
+
+Install Pillow alongside the existing replay dependencies. Use a trusted unpacked character directory whose first skin has 207 poses. Run from the project root.
+
+```sh
+python3 tools/motion_test.py Characters/PACK
+python3 tools/motion_test.py Characters/PACK --track "test-tracks/example.mp3" --styles Shuffle Jumpstyle --out .build/track-motion
+python3 -m unittest tools.test_music_test tools.test_motion_test
+```
+
+The default runs all styles on 144 beats at 95, 132 and 175 BPM. Beats 8–135 are strong, with a drop on 32–127. The track option instead replays mono audio silently through the native live meter at half gain. Supply an optional pack-specific facing map with `--facing path.json`, e.g. `{"31":-90,"35":0,"56":180}`. Use zero-based runtime IDs, front zero, left negative, back 180. Mirroring is automatic. Unknown pairs are excluded from turns. Check the annotated transition count before comparing.
+
+Open `.build/motion/review.html` beside atlas.png for looping examples and frame stepping. Keep these files private. The native trace columns are milliseconds, pose, mirror, slide, lift, style beat, input beat, active, motion. The viewer samples that 16 ms trace at simulated 30 and 60 Hz. It omits idle variations, effects and OS presentation delays. Skipped counts refer to pose runs lost during resampling. They cannot diagnose GPU frame drops.
+
+Read report.json for events and summary.json for counts. Save a copy of the summary and supply it via `--baseline` on the next run with identical inputs to print changes. Use separate output directories for unrelated runs.
+
+* Units are pixels per 100 pixels of standing height. Head and hip positions estimate silhouette bands. Hair, raised hands and crouches affect these estimates. Review shifts above 12 and 8 pixels respectively, height changes above 12, turns of at least 90 degrees and one-frame poses.
+* Contact travel flags over two pixels of horizontal movement during a held drawing within 1.5 pixels of standing ground. Intentional glides qualify too. The tool cannot yet distinguish the weight-bearing foot across drawings.
+* Grid Headbanging and Metal check one downstroke per strong beat. Full counts include intensity boundaries. Interior beats 9–135 fail the command on missing or extra hits or median absolute error above 50 ms. Inspect boundary misses separately. Use independently labelled music checks for timing on real songs.

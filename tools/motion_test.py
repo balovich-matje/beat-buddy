@@ -1,0 +1,200 @@
+"""Offline pose and travel audit. See native/MUSIC_TESTS.md."""
+import argparse
+import io
+import json
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+
+import numpy as np
+from PIL import Image
+
+if __package__:
+    from .music_test import build, ROOT, STYLES, timing
+else:
+    from music_test import build, ROOT, STYLES, timing
+
+
+def landmarks(image):
+    """Silhouette proxies, measured once per sprite before travel and flipping."""
+    y, x = np.where(np.asarray(image.getchannel('A')) >= 128)
+    if not len(y):
+        raise ValueError('Empty pose')
+    height = int(y.max() - y.min() + 1)
+    band = (y - y.min()) / height
+    head = band < .32
+    hips = (band >= .52) & (band < .64)
+    if not hips.any():
+        raise ValueError('Disconnected pose')
+    return [x[head].mean() - 159.5, y[head].mean(), np.median(x[hips]) - 159.5,
+            np.median(y[hips]), height, y.max(), np.median(x[y >= y.max()-3]) - 159.5]
+
+
+def analyze(trace, atlas, facing, fps):
+    # Sample-and-hold. Interpolating the keys would hide short-lived poses.
+    t = np.arange(trace[0, 0], trace[-1, 0], 1000 / fps)
+    sample = trace[np.searchsorted(trace[:, 0], t, side='right') - 1]
+    ids = sample[:, 1].astype(int)
+    sign = 1 - 2 * sample[:, 2]
+    active = sample[:, 7] > 0
+    valid = active[1:] & active[:-1]
+    scale = 100 / atlas[0, 4]
+    xy = atlas[ids].copy()
+    xy[:, [0, 2, 6]] *= sign[:, None]
+    xy[:, [0, 2, 6]] += sample[:, 3:4] * 200
+    xy[:, [1, 3, 5]] -= sample[:, 4:5] * 200
+    xy *= scale
+    yaw = sign * [facing.get(str(i), np.nan) for i in ids]
+    turn = abs((np.diff(yaw) + 180) % 360 - 180)
+    delta = np.diff(xy, axis=0)
+    head = np.linalg.norm(delta[:, :2], axis=1)
+    hips = np.linalg.norm(delta[:, 2:4], axis=1)
+    change = (np.diff(ids) != 0) | (np.diff(sign) != 0)
+    events = []
+
+    def record(kind, i, j, value):
+        events.append(dict(kind=kind, ms=round(t[j]), start=round(t[i]),
+                           poses=[int(ids[i]), int(ids[j])], value=round(float(value), 2),
+                           beat=round(float(sample[j, 5]), 3)))
+
+    # Only count sustained near-ground contacts within a single held drawing.
+    # A new drawing may transfer weight to the other foot.
+    grounded = active & (abs(xy[:, 5] - atlas[0, 5] * scale) <= 1.5)
+    edges = np.r_[0, np.flatnonzero(change | (np.diff(grounded) != 0)) + 1, len(t)]
+    for a, b in zip(edges, edges[1:]):
+        if grounded[a] and b-a >= 2:
+            foot = xy[a:b, 6]
+            if np.ptp(foot) > 2:
+                record('contact travel', a, b-1, np.ptp(foot))
+    for name, values, limit in [('turn', turn, 89), ('head shift', head, 12),
+                                ('hip shift', hips, 8), ('height change', abs(delta[:, 4]), 12)]:
+        for i in np.flatnonzero(valid & (values > limit)):
+            record(name, i, i+1, values[i])
+    for i in np.flatnonzero(change[1:] & change[:-1] & valid[1:] & valid[:-1]):
+        record('single frame', i, i+1, 1000/fps)
+    # Match distinct pose runs, including repeated visits to the same pose.
+    raw_keys = np.r_[True, np.any(np.diff(trace[:, [1, 2, 7]], axis=0), axis=1)]
+    runs = np.cumsum(raw_keys)
+    seen = np.unique(runs[np.searchsorted(trace[:, 0], t, side='right') - 1])
+    skipped = np.count_nonzero(raw_keys & (trace[:, 7] > 0) & ~np.isin(runs, seen) &
+                               (trace[:, 0] < t[-1]))
+    sample[:, 0] = t.round()
+    return dict(frames=len(t), changes=int(sum(valid & change)), skipped=int(skipped),
+                annotated=int(sum(valid & change & np.isfinite(turn))),
+                events=events), sample
+
+
+def review(path, rows):
+    # Use the actual sampled keys at their original cadence, including holds.
+    html = """<!doctype html><meta charset=utf-8><title>Motion review</title>
+<style>body{background:#15171c;color:#eee;font:16px system-ui;margin:3rem}
+canvas{background:#252932;display:block}button,select{padding:.6rem}</style>
+<h2>Motion review</h2><select id="pick"></select>
+<button id="pause">Pause / play</button><button id="step">Next frame</button>
+<canvas width="320" height="320"></canvas><pre></pre>
+<script>const rows=DATA, img=new Image(),ctx=document.querySelector('canvas').getContext('2d');
+const pick=document.querySelector('#pick'),pause=document.querySelector('#pause'),step=document.querySelector('#step');
+if(!rows.length)document.querySelector('pre').textContent='No review candidates';
+let n=0,playing=true,last=0;
+rows.forEach(r=>pick.add(new Option(r.name)));
+pick.onchange=()=>{n=0;last=0};
+pause.onclick=()=>playing=!playing;
+step.onclick=()=>{playing=false;n++};
+function tick(now){
+ const r=rows[pick.selectedIndex];if(!r)return;
+ if(playing && last)n+=(now-last)*r.fps/1000;last=now;
+ const [ms,id,flip,x,y,beat]=r.frames[Math.floor(n)%r.frames.length];
+ ctx.clearRect(0,0,320,320);ctx.save();ctx.translate(160+x*200,160-y*200);
+ ctx.scale(flip?-1:1,1);ctx.drawImage(img,id%16*320,Math.floor(id/16)*320,320,320,-160,-160,320,320);
+ ctx.restore();document.querySelector('pre').textContent=ms+' ms   pose '+id+(flip?' mirrored':'')+'   beat '+beat;
+ requestAnimationFrame(tick)}
+img.onload=()=>requestAnimationFrame(tick);img.src='atlas.png';</script>"""
+    path.write_text(html.replace('DATA', json.dumps(rows)), encoding='utf8')
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('pack', type=Path)
+    parser.add_argument('--track', type=Path)
+    parser.add_argument('--baseline', type=Path, help='Previous summary.json from the same inputs')
+    parser.add_argument('--styles', nargs='+', choices=STYLES, default=STYLES)
+    parser.add_argument('--facing', type=Path)
+    parser.add_argument('--out', type=Path, default=ROOT/'.build/motion')
+    args = parser.parse_args()
+    out = args.out
+    out.mkdir(parents=True, exist_ok=True)
+    facing = json.loads(args.facing.read_text()) if args.facing else {}
+    exe = build()
+    env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
+    subprocess.run([exe, '--atlas', args.pack, out/'atlas.png'], check=True, env=env)
+    with Image.open(out/'atlas.png') as image:
+        atlas = np.array([landmarks(image.crop((x, y, x+320, y+320)))
+                          for i in range(207) for x, y in [(i%16*320, i//16*320)]])
+    reports, clips, failures, summary = {}, [], [], {}
+    baseline = json.loads(args.baseline.read_text()) if args.baseline else {}
+    with tempfile.TemporaryDirectory() as tmp:
+        cases = {str(b): ['--grid', str(b)] for b in (95, 132, 175)}
+        if args.track:
+            pcm = Path(tmp)/'track.raw'
+            subprocess.run(['ffmpeg', '-nostdin', '-loglevel', 'error', '-i', args.track,
+                            '-ac', '1', '-ar', '48000', '-f', 'f32le', pcm], check=True)
+            cases = {'live': [pcm, '0', '768', '0.5']}
+        for case, params in cases.items():
+            for style in args.styles:
+                data = subprocess.check_output([exe, '--motion', str(STYLES.index(style)), *params], env=env)
+                trace = np.loadtxt(io.BytesIO(data), ndmin=2)
+                if (len(trace) < 5 or trace.shape[1] != 9 or not np.isfinite(trace).all()
+                        or np.any(np.diff(trace[:, 0]) <= 0) or np.any((trace[:, 1] < 0) | (trace[:, 1] >= 207))):
+                    raise ValueError('Invalid or short motion trace')
+                (out/f'{case}-{style}.txt').write_bytes(data)
+                for fps in (30, 60):
+                    key = f'{case} {style} {fps}fps'
+                    result, frames = analyze(trace, atlas, facing, fps)
+                    if case != 'live' and style in ('Headbanging', 'Metal'):
+                        period = 60000 / int(case)
+                        down = frames[:, 1] == (143 if style == 'Headbanging' else 199)
+                        hits = frames[np.flatnonzero(np.diff(down.astype(int)) == 1)+1, 0]
+                        score = timing(hits, np.arange(8, 136)*period, period)
+                        result['accents'] = score
+                        # The clock latches just before each beat. Report edge
+                        # latency separately from steady-state accent failures.
+                        interior = hits[(hits >= 8.5*period) & (hits < 135.5*period)]
+                        steady = timing(interior, np.arange(9, 136)*period, period)
+                        result['steady'] = steady
+                        if steady['missed'] or steady['extra'] or steady['median_ms'] > 50:
+                            failures.append(key)
+                    reports[key] = result
+                    events = result['events']
+                    counts = {}
+                    for kind in sorted({e['kind'] for e in events}):
+                        group = [e for e in events if e['kind'] == kind]
+                        counts[kind] = len(group)
+                        top = max(group, key=lambda e: e['value'])
+                        center = top['ms']
+                        window = frames[abs(frames[:, 0]-center) <= 850, :6]
+                        clips.append(dict(name=f"{key} / {kind} {top['value']} at {center} ms",
+                                          frames=window.round(5).tolist(), fps=fps))
+                    summary[key] = dict(counts, changes=result['changes'], skipped=result['skipped'],
+                                        annotated=result['annotated'])
+                    if 'accents' in result:
+                        summary[key].update(result['accents'])
+                    print(key, result['changes'], 'changes,', result['skipped'], 'skipped', counts)
+    (out/'report.json').write_text(json.dumps(reports, indent=2))
+    (out/'summary.json').write_text(json.dumps(summary, indent=2))
+    if args.baseline:
+        if baseline.keys() != summary.keys():
+            raise ValueError('Baseline cases differ')
+        for key, new in summary.items():
+            old = baseline[key]
+            for field in sorted(old.keys() | new.keys()):
+                if old.get(field, 0) != new.get(field, 0):
+                    print('Changed', key, field, old.get(field, 0), '->', new.get(field, 0))
+    review(out/'review.html', clips)
+    print(out/'review.html')
+    if failures:
+        raise SystemExit('Grid accent failures: ' + ', '.join(failures))
+
+
+if __name__ == '__main__':
+    main()
