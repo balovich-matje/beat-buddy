@@ -113,6 +113,82 @@ inline Step armDance(const Beat &music, int dance,
               bounce};
 }
 
+// Half-beat keys. Every phrase enters and leaves through a front-facing
+// stance. Each profile block has a diagonal transition on either side.
+namespace Glide {
+enum class Facing { Front, Diagonal, Profile };
+inline Facing facing(int pose) {
+  if (pose >= 211 && pose <= 214)
+    return Facing::Diagonal;
+  if ((pose >= 207 && pose <= 218) || (pose >= 31 && pose <= 34) ||
+      (pose >= 79 && pose <= 82) || (pose >= 87 && pose <= 90))
+    return Facing::Profile;
+  return Facing::Front;
+}
+
+inline Step shuffle(const Beat &music) {
+  const double beat = std::max(0., music.songBeat);
+  const int phrase = int(beat / 8);
+  const double local = beat - phrase * 8;
+  const int slot = int(local * 2);
+
+  const bool quiet = music.motion == Motion::Rest && !music.drop;
+  const bool glide = phrase % 4 == 0 || phrase % 4 == 3;
+  // Face left while gliding right. A forward shuffle travels the other
+  // way. Mirror the entire phrase, never just an isolated profile key.
+  const double direction = phrase % 2 ? -1. : 1.;
+  const bool reverse = glide ? direction < 0 : direction > 0;
+  constexpr int entry[][4] = {{36, 85, 212, 215},
+                              {37, 84, 213, 80},
+                              {38, 92, 214, 88},
+                              {37, 93, 211, 215}};
+  constexpr int exit[][4] = {{213, 85, 84, 37},
+                             {212, 86, 93, 38},
+                             {211, 94, 85, 36},
+                             {214, 92, 91, 35}};
+  const int row = phrase % 4;
+  // Two weight transfers. Toe offsets are relative to the centered
+  // head in the 512 px art. Move the body back as the toe comes forward.
+  constexpr int steps[][8] = {{207, 208, 209, 210, 217, 218, 216, 210},
+                              {79, 80, 81, 34, 32, 33, 34, 80},
+                              {89, 90, 79, 80, 81, 88, 89, 80},
+                              {217, 218, 216, 210, 207, 208, 209, 210}};
+  constexpr int soft[] = {215, 216, 218, 215};
+  const int pose = slot < 4          ? entry[row][slot]
+                   : slot >= 12      ? exit[row][slot - 12]
+                   : quiet && !glide ? soft[slot % 4]
+                                     : steps[row][slot - 4];
+  auto ease = [](double x) { return x * x * (3 - 2 * x); };
+  // Adjacent phrases share the same endpoint. Only reverse at rest,
+  // so neither a turn nor a change in intensity snaps back to center.
+  double slide = .13 * (2 * ease(local / 8) - 1);
+  if (glide) {
+    slide = .13 * std::clamp((local - 4) / 2, -1., 1.);
+    // Ease toe corrections across each drawing boundary. The two
+    // support points exchange roles halfway through the four-beat glide.
+    auto planted = [row](int key) {
+      if (key < 0 || key >= 8)
+        return key < 0 ? -.13 : .13;
+      constexpr double toe[] = {48, 28, 9, -46, 33, -9, -25, -46};
+      const int contact = (key + (row == 3 ? 4 : 0)) % 8;
+      const double anchor = key < 4 ? -.065 : .065;
+      return std::clamp(anchor - toe[contact] * .9 / 512, -.13, .13);
+    };
+    const double position = (local - 2) * 2;
+    const int next = int(std::round(position));
+    const double blend = ease(std::clamp((position - next) * 4 + .5, 0., 1.));
+    slide = .45 * slide + .55 * ((1 - blend) * planted(next - 1) +
+                                blend * planted(next));
+  }
+  const double lift = glide ? 0.
+                            : (quiet        ? .004
+                               : music.drop ? .03
+                                            : .016) *
+                                  std::abs(std::sin(local * 3.14159265));
+  return {pose, reverse, direction * slide, lift};
+}
+} // namespace Glide
+
 // Sheet rows: running man, heel/toe, jumpstyle, turn. Negative cues mirror
 // a pose using -(index + 1), so even pose zero can face either way.
 inline Step footwork(const Beat &music, int dance, bool extended,

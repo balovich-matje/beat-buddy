@@ -622,7 +622,7 @@ struct Studio : QWidget {
         btn->setStyleSheet("QToolButton { padding-top:14px; }");
         btn->setToolTip(skin.coverage());
         btn->setAccessibleDescription(skin.coverage());
-        if (!skin.metal()) {
+        if (!skin.glide()) {
           auto *badge = new QLabel(uiText("Incomplete"), btn);
           badge->setObjectName("incomplete");
           badge->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -1653,6 +1653,29 @@ int main(int argc, char **argv) {
         cast.last().name != sampleSkin.name)
       return 33;
     cast.removeLast();
+    // Full phrases must pivot through diagonals, including at the wrap.
+    for (int bpm : {95, 130, 195}) {
+      Beat sample;
+      sample.bpm = bpm;
+      int priorAngle = 0;
+      Step prior{};
+      QSet<int> seen;
+      for (int tick = 0; tick <= 32 * 64; ++tick) {
+        sample.songBeat = tick / 64.;
+        sample.motion = tick % 121 < 20 ? Motion::Rest : Motion::Dance;
+        auto key = Glide::shuffle(sample);
+        int angle = int(Glide::facing(key.frame)) * (key.reverse ? 1 : -1);
+        if (std::abs(angle - priorAngle) > 1 || std::abs(key.slide) > .13 ||
+            (tick && std::abs(key.slide - prior.slide) > .015))
+          return 74;
+        prior = key;
+        priorAngle = angle;
+        seen.insert(key.frame);
+      }
+      for (int i = 207; i < 219; ++i)
+        if (!seen.contains(i))
+          return 75;
+    }
     ShuffleClock clock;
     Beat jitter;
     for (int i = 0; i < 200; ++i) {
@@ -1755,7 +1778,7 @@ int main(int argc, char **argv) {
     for (auto *card : ui.cards) {
       auto &skin = cast[card->property("idx").toInt()];
       if (card->iconSize() != QSize(90, 72) || card->toolTip().isEmpty() ||
-          bool(card->findChild<QLabel *>("incomplete")) == skin.metal())
+          bool(card->findChild<QLabel *>("incomplete")) == skin.glide())
         return 60;
     }
     if (ui.packFooter.isHidden() || ui.packFooter.findChildren<QPushButton *>().size() != 3)

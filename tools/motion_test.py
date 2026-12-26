@@ -158,8 +158,10 @@ def main():
     env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
     subprocess.run([exe, '--atlas', args.pack, out/'atlas.png'], check=True, env=env)
     with Image.open(out/'atlas.png') as image:
+        count = 219 if image.height == 14 * 320 else 207
+        env["BEATBUDDY_FRAMES"] = str(count)
         atlas = np.array([landmarks(image.crop((x, y, x+320, y+320)))
-                          for i in range(207) for x, y in [(i%16*320, i//16*320)]])
+                          for i in range(count) for x, y in [(i%16*320, i//16*320)]])
     reports, clips, failures, summary = {}, [], [], {}
     baseline = json.loads(args.baseline.read_text()) if args.baseline else {}
     with tempfile.TemporaryDirectory() as tmp:
@@ -181,7 +183,7 @@ def main():
                 data = subprocess.check_output([exe, '--motion', str(STYLES.index(style)), *params], env=env)
                 trace = np.loadtxt(io.BytesIO(data), ndmin=2)
                 if (len(trace) < 5 or trace.shape[1] != 9 or not np.isfinite(trace).all()
-                        or np.any(np.diff(trace[:, 0]) <= 0) or np.any((trace[:, 1] < 0) | (trace[:, 1] >= 207))):
+                        or np.any(np.diff(trace[:, 0]) <= 0) or np.any((trace[:, 1] < 0) | (trace[:, 1] >= count))):
                     raise ValueError('Invalid or short motion trace')
                 (out/f'{case}-{style}.txt').write_bytes(data)
                 for fps in (30, 60):
@@ -204,6 +206,16 @@ def main():
                         result['beats'] = [beat_audit(frames, style, ref) for ref in references.values()]
                     reports[key] = result
                     events = result['events']
+                    if count == 219 and style == 'Shuffle':
+                        # Review a full left/right cycle even on a clean run.
+                        active = np.flatnonzero((frames[:, 7] > 0) & (frames[:, 5] >= 24))
+                        if len(active):
+                            start = active[0]
+                            stop = np.flatnonzero(frames[start:, 5] >= frames[start, 5] + 32)
+                            length = min(int(stop[0]) if len(stop) else 24*fps, 24*fps)
+                            clips.append(dict(name=f"{key} / glide and pivots",
+                                              frames=frames[start:start+length, :6].round(5).tolist(),
+                                              fps=fps))
                     counts = {}
                     for kind in sorted({e['kind'] for e in events}):
                         group = [e for e in events if e['kind'] == kind]

@@ -88,15 +88,25 @@ DASH_SHEETS = [
 ]
 
 
-def plan(turns=False, dash=False, metal=False):
+def plan(turns=False, dash=False, metal=False, glide=False):
+    metal = metal or glide
     dash = dash or metal
     sheets = SHEETS + (TURN_SHEETS if turns or dash else []) + (DASH_SHEETS if dash else [])
     if metal:
         sheets.append(("Metal · both hands hold horns by shoulders throughout, feet planted",
                        "fold forward hair down | rise hair left | hair flying up | chin back",
                        "settle upright | dive hair right | soft left tilt | soft right tilt"))
+    if glide:
+        sheets.extend([
+            ("Shuffle · left profile glide, head centered, heels exchange",
+             "flat foot forward toe behind | slide flat foot inward | pass ankles | flat foot behind toe forward",
+             "spare | spare | spare | spare"),
+            ("Shuffle · diagonal left pivots above, left profile transfers below",
+             "relaxed | cross-step | touch temple | open stance",
+             "feet together | toe switch | flat foot forward | heel up behind"),
+        ])
     for number, (title, top, bottom) in enumerate(sheets, 1):
         cells = top.split(" | ") + bottom.split(" | ")
         if len(cells) != 8:
             raise ValueError(title)
-        yield number, title, cells[:7 if number == 4 else 8]
+        yield number, title, cells[:7 if number == 4 else 4 if number == 27 else 8]

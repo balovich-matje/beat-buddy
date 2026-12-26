@@ -49,7 +49,7 @@ Keep reference sections stable across comparisons. Treat thresholds as review pr
 
 ## Motion review
 
-Install Pillow alongside the existing replay dependencies. Use a trusted unpacked character directory whose first skin has 207 poses. Run from the project root.
+Install Pillow alongside the existing replay dependencies. Use a trusted unpacked character directory whose first skin has 207 or 219 poses. The latter enables the extended Shuffle and a full 32-beat review loop when enough audio is available. Run from the project root.
 
 ```sh
 python3 tools/motion_test.py Characters/PACK

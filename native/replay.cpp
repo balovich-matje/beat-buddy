@@ -14,7 +14,9 @@ struct Replay {
   WaveClock wave;
   HeadbangClock head;
   Replay() {
-    skin.frames.resize(207);
+    const bool glide = motionStyle >= 0 &&
+                       qEnvironmentVariableIntValue("BEATBUDDY_FRAMES") == 219;
+    skin.frames.resize(glide ? 219 : 207);
     skin.hasFootwork = skin.extendedSteps = skin.shuffleSteps = skin.armSteps =
         skin.industrialSteps = true;
   }
@@ -93,7 +95,7 @@ int main(int argc, char **argv) {
       return 6;
     const auto &skin = cast.first();
     // 200 px overlay, default orientation, no shadow or effects.
-    QImage atlas(16 * 320, 13 * 320, QImage::Format_ARGB32_Premultiplied);
+    QImage atlas(16 * 320, (skin.frames.size() + 15) / 16 * 320, QImage::Format_ARGB32_Premultiplied);
     atlas.fill(Qt::transparent);
     QPainter painter(&atlas);
     for (int i = 0; i < skin.frames.size(); ++i) {

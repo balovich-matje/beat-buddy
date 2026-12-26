@@ -1,5 +1,7 @@
 # Create a character with up to eleven dances
 
+Use `--glide` for prepare, build, check and export to include the 219-frame Shuffle extension. Sheet 27 uses four profile glide poses across the top. Sheet 28 uses four diagonal pivots and four side-view weight transfers. Use the same head height and leg widths as the existing Shuffle poses. Check the toe contact points against the reference at desktop size. Older clients need a compatible shorter archive.
+
 For Metal use `--metal` for prepare, build, check and export. Sheet 26 adds eight planted horns poses after Dash Wave. The resulting 207-frame archive requires a Metal-capable app build. Use `--dash` for compatibility with v0.13.0.
 
 For all ten dances in v0.11.0, append `--dash` to prepare, build, check and export. Follow the same steps with 25 sheets and 199 frames. The instructions below default to the nine-dance format for compatibility.
