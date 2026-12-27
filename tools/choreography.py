@@ -88,7 +88,8 @@ DASH_SHEETS = [
 ]
 
 
-def plan(turns=False, dash=False, metal=False, glide=False, wheels=False):
+def plan(turns=False, dash=False, metal=False, glide=False, wheels=False, spins=False):
+    wheels = wheels or spins
     glide = glide or wheels
     metal = metal or glide
     dash = dash or metal
@@ -110,6 +111,14 @@ def plan(turns=False, dash=False, metal=False, glide=False, wheels=False):
         sheets.append(("Jumpstyle wheels and grabs",
                        "left profile rear ankle grab | left profile back kick | diagonal left knee out | front side kick left",
                        "front crossed landing | diagonal left ankle grab | rear diagonal left grab | rear side kick right"))
+    if spins:
+        sheets.extend([
+            ("Jumpstyle pivot on one boot, other heel curled up, elbows tucked",
+             "front | front left diagonal | left profile | back left diagonal",
+             "back | back right diagonal | right profile | front right diagonal"),
+            ("Jumpstyle combinations",
+             "heel dig | airborne cross | low side lunge | high knee fists up",
+             "diagonal left high kick | diagonal left toe point | front low side kick | scissor jump")])
     for number, (title, top, bottom) in enumerate(sheets, 1):
         cells = top.split(" | ") + bottom.split(" | ")
         if len(cells) != 8:

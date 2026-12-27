@@ -49,7 +49,7 @@ Keep reference sections stable across comparisons. Treat thresholds as review pr
 
 ## Motion review
 
-Install Pillow alongside the existing replay dependencies. Use a trusted unpacked character directory whose first skin has 207, 219 or 227 poses. Either larger size enables the extended Shuffle and a full 32-beat review loop when enough audio is available. Run from the project root.
+Install Pillow alongside the existing replay dependencies. Use a trusted unpacked character directory whose first skin has 207, 219, 227 or 243 poses. Any size above 207 enables the extended Shuffle and a full 32-beat review loop when enough audio is available. Run from the project root.
 
 ```sh
 python3 tools/motion_test.py Characters/PACK
@@ -71,7 +71,7 @@ Read report.json for events and summary.json for counts. Save a copy of the summ
 
 With `--track`, motion review also reads the song's existing timed `head` and `metal` labels in .private/music/labels.json. Duplicate grids are counted once. The `beats` list in report.json separates input beat crossings, the dance's own beat crossings and, for Dab, Headbanging and Metal, visible side changes or downstrokes. Each is scored against the same independent reference at both sample rates. Summary fields include the window start in seconds. A correct detector with missing impacts can indicate deliberate restraint or an animation issue. Inspect the passage before changing choreography. Use steady passages with clear accents and leave room at either end for slightly early and late hits.
 
-For a 219- or 227-frame Shuffle run, pass `--toes path.json` with measured support-toe X offsets from the unmirrored 512 px canvas centre, keyed by runtime pose number (207–210 and 216–218). Measure the toe touching the floor on the raised-heel foot. The tool applies the pack scale, flip and slide. It flags more than two pixels of spread between the four mid-hold contact samples per stride at 100 px standing height. Partial or unannotated strides are excluded. Travel reversal marks a step against the intended horizontal direction within an eight-beat phrase. These checks supplement the within-pose contact estimate.
+For a 219-, 227- or 243-frame Shuffle run, pass `--toes path.json` with measured support-toe X offsets from the unmirrored 512 px canvas centre, keyed by runtime pose number (207–210 and 216–218). Measure the toe touching the floor on the raised-heel foot. The tool applies the pack scale, flip and slide. It flags more than two pixels of spread between the four mid-hold contact samples per stride at 100 px standing height. Partial or unannotated strides are excluded. Travel reversal marks a step against the intended horizontal direction within an eight-beat phrase. These checks supplement the within-pose contact estimate.
 
 ## Measure overlay paints
 
@@ -94,3 +94,6 @@ For a pack-specific check, run the motion test with --styles Jumpstyle and --fac
 
 
 With 227 frames, review two consecutive 32-beat cycles. The second cycle mirrors the first and changes the rear steps. In runtime order 219–226, the reference headings in degrees are -90, -90, -45, 0, 0, -45, -135 and 180. Check the number of distinct active poses across a sustained dance segment, allowing for four optional pickups below 165 BPM and simplified steps in quiet passages.
+
+
+With 243 frames, poses 227–234 are a pivot with headings 0, -45, -90, -135, 180, 135, 90, 45. Poses 235–242 use 0, 0, 0, 0, -45, -45, 0, 0. A full spin crosses the back once. A double crosses twice. Check a sustained passage and a breakdown, since the decision is made at bar entry. The smoke test checks spin order, cooldown and completion through an intensity change.

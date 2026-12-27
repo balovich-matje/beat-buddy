@@ -188,7 +188,7 @@ def main():
     env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
     subprocess.run([exe, '--atlas', args.pack, out/'atlas.png'], check=True, env=env)
     with Image.open(out/'atlas.png') as image:
-        count = {13: 207, 14: 219, 15: 227}[image.height // 320]
+        count = {13: 207, 14: 219, 15: 227, 16: 243}[image.height // 320]
         env["BEATBUDDY_FRAMES"] = str(count)
         atlas = np.array([landmarks(image.crop((x, y, x+320, y+320)))
                           for i in range(count) for x, y in [(i%16*320, i//16*320)]])

@@ -185,7 +185,8 @@ struct Overlay : QWidget {
     if (shown)
       show();
 #ifdef Q_OS_MACOS
-    desktops((void *)winId(), setting("spaces", 1));
+    if (QGuiApplication::platformName() == "cocoa")
+      desktops((void *)winId(), setting("spaces", 1));
 #endif
   }
   void enterEvent(QEnterEvent *) override {
@@ -278,7 +279,7 @@ struct Overlay : QWidget {
         if ((dance == 7 || dance == 10) && headBeat)
           music = *headBeat;
         auto step = dance == 9 ? dashWave(music, waveMotif)
-                               : danceStep(cast[skin], music, dance);
+                               : danceStep(cast[skin], music, dance, jumpIntensity.turns);
         paintedBeat = music.songBeat;
         k = step.frame;
         flip ^= step.reverse;
@@ -656,7 +657,7 @@ struct Studio : QWidget {
         btn->setStyleSheet("QToolButton { padding-top:14px; }");
         btn->setToolTip(skin.coverage());
         btn->setAccessibleDescription(skin.coverage());
-        if (!skin.wheels()) {
+        if (!skin.spins()) {
           auto *badge = new QLabel(uiText("Incomplete"), btn);
           badge->setObjectName("incomplete");
           badge->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -1172,7 +1173,8 @@ struct Studio : QWidget {
       for (auto *d : dancers) {
         d->headBeat = head;
         d->waveMotif = wave;
-        if (liveMusic && d->danceStyle() == 2 && cast[d->skin].jumpTurns())
+        if (rhythm.active && d->danceStyle() == 2 && cast[d->skin].jumpTurns() &&
+            (liveMusic || cast[d->skin].spins()))
           d->jumpBeat = d->jumpIntensity.advance(rhythm);
         else {
           d->jumpBeat.reset();
@@ -1630,6 +1632,36 @@ int main(int argc, char **argv) {
           return 61;
       }
     }
+    // A turn must finish in order even if the beat loses intensity.
+    for (int turns : {1, 2}) {
+      Beat beat;
+      int frames = 0, previous = -1;
+      for (int i = 0; i < 240; ++i) {
+        beat.songBeat = i / 60.;
+        auto pose = jumpCombo(beat, turns);
+        if (pose.frame >= 227 && pose.frame <= 234 && pose.frame != previous) {
+          if (pose.frame != 227 + frames % 8)
+            return 90;
+          ++frames;
+        }
+        previous = pose.frame;
+      }
+      if (frames != turns * 8 + (turns == 1) || previous != 223)
+        return 91;
+    }
+    {
+      JumpIntensity clock;
+      Beat rhythm;
+      rhythm.bpm = 135;
+      rhythm.motion = Motion::Dance;
+      for (int i = 0; i < 112; ++i) {
+        rhythm.songBeat = i / 2.;
+        if (i == 105) rhythm.motion = Motion::Rest;
+        clock.advance(rhythm);
+        if (clock.turns != (i >= 104 ? 2 : i >= 40 && i < 48 ? 1 : 0))
+          return 92;
+      }
+    }
     // Optional turn library and spin frequency, even in an art-free build.
     {
       Beat sample;
@@ -1903,7 +1935,7 @@ int main(int argc, char **argv) {
     for (auto *card : ui.cards) {
       auto &skin = cast[card->property("idx").toInt()];
       if (card->iconSize() != QSize(90, 72) || card->toolTip().isEmpty() ||
-          bool(card->findChild<QLabel *>("incomplete")) == skin.wheels())
+          bool(card->findChild<QLabel *>("incomplete")) == skin.spins())
         return 60;
     }
     if (ui.packFooter.isHidden() || ui.packFooter.findChildren<QPushButton *>().size() != 3)

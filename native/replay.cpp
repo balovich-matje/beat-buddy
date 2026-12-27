@@ -17,7 +17,7 @@ struct Replay {
   HeadbangClock head;
   Replay() {
     const int count = qEnvironmentVariableIntValue("BEATBUDDY_FRAMES");
-    skin.frames.resize(motionStyle >= 0 && (count == 219 || count == 227) ? count : 207);
+    skin.frames.resize(motionStyle >= 0 && (count == 219 || count == 227 || count == 243) ? count : 207);
     skin.hasFootwork = skin.extendedSteps = skin.shuffleSteps = skin.armSteps =
         skin.industrialSteps = true;
   }
@@ -33,7 +33,7 @@ struct Replay {
       raw.beat = raw.songBeat = display.advance(raw.songBeat, raw.bpm, now);
     auto h = raw.active ? head.advance(raw) : raw;
     int motif = raw.active ? wave.advance(raw) : -2;
-    auto kicks = live && raw.active ? jump.advance(raw) : raw;
+    auto kicks = raw.active ? jump.advance(raw) : raw;
     auto glide = live && raw.active ? shuffle.advance(raw, now) : raw;
     if (ms < 0)
       return;
@@ -46,7 +46,7 @@ struct Replay {
       if (!raw.active)
         return Step{6, false, 0, 0};
       auto step = style == 9 ? dashWave(raw, motif)
-                             : danceStep(skin, musicFor(style), style);
+                             : danceStep(skin, musicFor(style), style, jump.turns);
       if (step.frame < 0 || step.frame >= skin.frames.size() ||
           !std::isfinite(step.slide) || !std::isfinite(step.lift))
         qFatal("Invalid dance step");

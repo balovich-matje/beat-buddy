@@ -134,8 +134,8 @@ def main():
     pack = args.pack.resolve()
     skin = json.loads((pack/'pack.json').read_text())['skins'][0]
     count = 31 + len(skin['footwork'])
-    if count not in (207, 219, 227):
-        parser.error('Expected 207, 219 or 227 frames in first skin')
+    if count not in (207, 219, 227, 243):
+        parser.error('Expected 207, 219, 227 or 243 frames in first skin')
     parent = ROOT/'.build/paint'
     parent.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(dir=parent))/'frames'

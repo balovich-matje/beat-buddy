@@ -41,11 +41,30 @@ struct ShuffleClock {
 // intensity. The underlying beat and its timing remain untouched.
 struct JumpIntensity {
   int half = -1;
+  int turns = 0, lastSpin = -6, spins = 0, strongHalves = 0;
   Motion motion = Motion::Rest;
   bool drop = false;
   Beat advance(Beat input) {
     const int slot = int(input.songBeat * 2);
+    // Pick a finish at bar entry. Never interrupt a turn on an energy dip.
+    const int bar = slot / 8;
+    if (half < 0 || bar != half / 8) {
+      if (half < 0 || slot < half) {
+        lastSpin = bar - 3;
+        spins = strongHalves = 0;
+      }
+      turns = 0;
+      if (slot % 8 == 0 && bar - lastSpin >= (input.drop ? 5 : 8) &&
+          (input.drop || input.motion == Motion::Dance)) {
+        const bool sustained = strongHalves >= 12 && input.bpm >= 110;
+        turns = (input.drop || sustained) && spins % 3 == 1 && input.bpm <= 160 ? 2 : 1;
+        ++spins;
+        lastSpin = bar;
+      }
+    }
     if (slot != half) {
+      strongHalves = input.drop || input.motion == Motion::Dance
+                         ? std::min(12, strongHalves + 1) : 0;
       half = slot;
       motion = input.motion;
       drop = input.drop;
@@ -211,6 +230,61 @@ inline Step shuffle(const Beat &music) {
   return {pose, reverse, direction * slide, lift};
 }
 } // namespace Glide
+
+// Four-beat combinations start and finish facing the audience. Only
+// a committed spin can show the back. Preserve the axis through both laps.
+inline Step jumpCombo(const Beat &music, int turns) {
+  const double b = std::max(0., music.songBeat);
+  const int bar = int(b / 4);
+  const double local = b - 4 * bar;
+  const int key = int(local * 2);
+  const bool reverse = ((bar / 2 + bar / 7) % 2) != 0;
+  const bool quiet = music.motion == Motion::Rest && !music.drop;
+  const bool strong = music.motion == Motion::Dance || music.drop;
+  if (turns) {
+    const double start = turns == 2 ? .5 : 1.;
+    if (local < start)
+      return {key ? 223 : 238, reverse, 0., 0.};
+    if (local < 3.5) {
+      const double progress = (local - start) / (3.5 - start);
+      // A single rotation takes two beats plus a half-beat settle.
+      const int frame = int((local - start) * (turns == 2 ? 16. / 3 : 4.));
+      if (frame < 8 * turns)
+        return {227 + frame % 8, reverse, 0., .009 * std::sin(progress * 3.14159265)};
+      return {227, reverse, 0., 0.};
+    }
+    return {223, reverse, 0., 0.};
+  }
+  constexpr int combos[][8] = {
+      {235, 223, 236, 66, 241, 221, 222, 67}, // heel cross and double kick
+      {238, 240, 59, 219, 220, 41, 224, 68}, // back wheel
+      {65, 69, 235, 237, 235, 223, 241, 68}, // floor touch and rebound
+      {67, 170, 239, 221, 240, 168, 171, 223}, // high kick and point
+      {223, 236, 70, 64, 242, 235, 69, 66}, // scissor
+      {238, 71, 73, 74, 60, 61, 62, 68}, // hardjump
+      {241, 221, 224, 169, 170, 168, 221, 223},
+      {66, 63, 39, 40, 72, 71, 65, 67},
+      {223, 238, 222, 221, 239, 240, 236, 223},
+      {69, 171, 42, 219, 220, 74, 71, 70}};
+  constexpr int order[] = {0, 5, 3, 1, 4, 6, 2, 8, 9, 0, 7, 4, 3, 2, 1, 6};
+  const int row = order[(bar + 5 * (bar / 16)) % 16];
+  int pose = combos[row][key];
+  if (!strong) {
+    if (pose == 242 || pose == 237) pose = 68;
+    if (pose == 239) pose = 169;
+    if (pose == 236) pose = 65;
+  }
+  if (quiet) {
+    if (pose == 220 || pose == 219) pose = 41;
+    if (pose == 222 || pose == 241) pose = 223;
+    if (pose == 224) pose = 170;
+  }
+  double lift = (quiet ? .004 : strong ? .034 : .014) * std::sin((b - int(b)) * 3.14159265);
+  if (pose == 236 || pose == 242)
+    lift += .065 * std::sin((local * 2 - key) * 3.14159265);
+  if (pose == 237) lift = 0;
+  return {pose, reverse, 0., lift};
+}
 
 // One wheel per 32 beats. Hold the accent and use the offbeat for
 // recovery. Quiet substitutions preserve facing across energy changes.

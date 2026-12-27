@@ -2,7 +2,9 @@
 #include "art.h"
 #include "footwork.h"
 
-inline Step danceStep(const Skin &skin, const Beat &music, int dance) {
+inline Step danceStep(const Skin &skin, const Beat &music, int dance, int turns = 0) {
+  if (dance == 2 && skin.spins())
+    return jumpCombo(music, turns);
   if (dance == 2 && skin.wheels())
     return jumpWheels(music);
   if (dance == 1 && skin.glide())

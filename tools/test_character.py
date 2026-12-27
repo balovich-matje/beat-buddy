@@ -40,9 +40,12 @@ class CharacterTest(unittest.TestCase):
     def test_wheels(self):
         self.round_trip(False, wheels=True)
 
-    def round_trip(self, turns, dash=False, metal=False, glide=False, wheels=False):
-        files = kit.WHEEL_FILES if wheels else kit.GLIDE_FILES if glide else kit.METAL_FILES if metal else kit.DASH_FILES if dash else kit.TURN_FILES if turns else kit.FILES
-        last = 29 if wheels else 28 if glide else 26 if metal else 25 if dash else 22 if turns else 20
+    def test_spins(self):
+        self.round_trip(False, spins=True)
+
+    def round_trip(self, turns, dash=False, metal=False, glide=False, wheels=False, spins=False):
+        files = kit.SPIN_FILES if spins else kit.WHEEL_FILES if wheels else kit.GLIDE_FILES if glide else kit.METAL_FILES if metal else kit.DASH_FILES if dash else kit.TURN_FILES if turns else kit.FILES
+        last = 31 if spins else 29 if wheels else 28 if glide else 26 if metal else 25 if dash else 22 if turns else 20
         with tempfile.TemporaryDirectory() as tmp, patch.object(kit, "ROOT", Path(tmp)):
             (kit.ROOT / "Characters").mkdir()
             work = kit.ROOT / ".build/art/test"
@@ -50,7 +53,9 @@ class CharacterTest(unittest.TestCase):
 
             def run(action, value="Test"):
                 args = ["character.py", action, "test", str(value)]
-                if wheels and action != "extract":
+                if spins and action != "extract":
+                    args.append("--spins")
+                elif wheels and action != "extract":
                     args.append("--wheels")
                 elif glide and action != "extract":
                     args.append("--glide")
@@ -65,7 +70,7 @@ class CharacterTest(unittest.TestCase):
 
             run("prepare")
             index = json.loads((work / "frames.json").read_text())
-            self.assertEqual(len(index), 227 if wheels else 219 if glide else 207 if metal else 199 if dash else 175 if turns else 159)
+            self.assertEqual(len(index), 243 if spins else 227 if wheels else 219 if glide else 207 if metal else 199 if dash else 175 if turns else 159)
             self.assertEqual([entry["file"] for entry in index], files)
             self.assertEqual([index[i]["sheet"] for i in (31, 63, 79, 95, 103, 111, 127, 143, 151)],
                              [5, 9, 11, 13, 14, 15, 17, 19, 20])
