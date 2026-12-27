@@ -99,3 +99,19 @@ With 227 frames, review two consecutive 32-beat cycles. The second cycle mirrors
 With 243 frames, poses 227–234 are a pivot with headings 0, -45, -90, -135, 180, 135, 90, 45. Poses 235–242 use 0, 0, 0, 0, -45, -45, 0, 0. A full spin crosses the back once. A double crosses twice. Check a sustained passage and a breakdown, since the decision is made at bar entry. The smoke test checks spin order, cooldown and completion through an intensity change.
 
 The 243-frame Jumpstyle routine uses full leg extensions as short accents in high energy phrases. The smoke test samples all combinations every 10 ms at 95, 135, 175 and 195 BPM and limits consecutive extended poses to 110 ms on a steady clock. This is a pose classification, not a measurement of joint angles. Actual paint intervals can vary. A single turn takes one beat through 160 BPM and 1.5 beats above it. Double turns take two beats and are restricted to the lower tempo range. At 30 fps, an individual spin angle can appear for a single frame. Check for skipped angles and unintended reversals.
+
+## Reference motion and artwork checks
+
+On macOS with Swift, Apple Vision, ffmpeg, NumPy and Pillow, choose one continuous shot and a square crop around one full dancer. Start at an observed landing. Supply the measured BPM and native frame rate. This tool does not infer the tempo or compensate for a moving camera.
+
+```sh
+python3 tools/pose_test.py "dance-references/example.mp4" --start 38.44 --seconds 4.8 --crop 960,544,48 --fps 50 --bpm 150 --beats 4 --keys 8 --out .build/poses/four
+python3 tools/pose_art.py .build/poses/four/report.json path/to/poses/*.png
+python3 -m unittest tools.test_pose_test
+```
+
+The crop is size,x,y in source pixels. Use short windows. The offline review.html embeds the cropped video frames without sound. Keep the entire output directory private. raw.json contains detector candidates. report.json contains per-frame points in normalized image coordinates, flags, near-floor ankles, projected knee angles (straight = 180 degrees), wrist speeds in body scales per second and key indices per repeat. Joint prefixes l/r are anatomical sides, with s/e/w for shoulder/elbow/wrist and h/k/a for hip/knee/ankle. Confidence below 0.3 is excluded by default. Possible side swaps require visual verification.
+
+Torso and knee summaries are the 5th, 50th and 95th percentiles. Scale is the distance from median nose to estimated floor (95th percentile ankle Y). A near-floor ankle is within 5% of scale of that floor or lower. It does not prove weight bearing. The guide preserves observed segment directions with approximate fixed lengths. Override defaults with --lengths and a JSON object in canvas fractions keyed by neck, nose, s, e, w, h, k, a. Foreshortening, crossed limbs and occlusions need review. Never treat the guide as recovered 3D anatomy.
+
+For similarly framed square RGBA sprites, pose_art.py reports incomplete knees separately from possible deep bends and wide boot spans. Review threshold defaults use the reference lower knee percentile minus 10 degrees, and upper two-ankle span percentile plus 0.12 for boots. Sprite span uses the bottom tenth of the silhouette relative to silhouette height. These are heuristics across different proportions. Compare against approved and rejected art before applying to a new character. Review uncertain frames before accepting a batch.
