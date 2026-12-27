@@ -115,3 +115,16 @@ The crop is size,x,y in source pixels. Use short windows. The offline review.htm
 Torso and knee summaries are the 5th, 50th and 95th percentiles. Scale is the distance from median nose to estimated floor (95th percentile ankle Y). A near-floor ankle is within 5% of scale of that floor or lower. It does not prove weight bearing. The guide preserves observed segment directions with approximate fixed lengths. Override defaults with --lengths and a JSON object in canvas fractions keyed by neck, nose, s, e, w, h, k, a. Foreshortening, crossed limbs and occlusions need review. Never treat the guide as recovered 3D anatomy.
 
 For similarly framed square RGBA sprites, pose_art.py reports incomplete knees separately from possible deep bends and wide boot spans. Review threshold defaults use the reference lower knee percentile minus 10 degrees, and upper two-ankle span percentile plus 0.12 for boots. Sprite span uses the bottom tenth of the silhouette relative to silhouette height. These are heuristics across different proportions. Compare against approved and rejected art before applying to a new character. Review uncertain frames before accepting a batch.
+
+### Calibrating the guide
+
+Use at least two upright, unforeshortened approved sprites. Save a local JSON object mapping each PNG filename to joint positions in pixels from the top left. Use the keys above plus crown (top of the head). Mark the middle of the pelvis as root, the base of the neck as neck, wrists just before the hands and ankle centres above the boots. Include crown, neck, root and both ankles in every sprite. Each segment needs observations from at least two sprites. Choose a separate holdout set to check proportions.
+
+```sh
+python3 tools/calibrate_pose.py Characters/PACK anchors.json --check holdout.json --out .build/profile
+python3 tools/pose_test.py clip.mp4 --start 38.44 --seconds 4.8 --bpm 150 --crop 960,544,48 --lengths .build/profile/profile.json --out .build/review
+```
+
+The profile uses median projected lengths, normalized by canvas size. calibration.json records per-sprite estimates and signed holdout differences in percent. The guide preserves forearm, upper arm, thigh and shin lengths. Hip and shoulder widths contract in profile views. A single vertical offset registers median near-floor contacts to the profile ankle line without flattening jumps. The head oval is schematic. Contact error is signed in canvas fractions, positive downward. It measures ankle registration, not toe slip. Wrist and ankle changes over 18 projected limb lengths per second are review candidates, not proof of tracking error.
+
+Open review.html and expand Correct a joint. Choose the anatomical joint, click the location on the source, and export corrections. Run the same command with `--edits pose-edits.json` to recompute. The edits file maps zero-based frame indices to normalized crop coordinates, e.g. `{"9":{"ra":[0.65,0.48]}}`. A null coordinate suppresses a detection. Keep the exact same crop, timing and video. Raw detector output remains in raw.json. Keep all profiles, annotations and outputs local.

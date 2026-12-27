@@ -9,7 +9,7 @@ input{width:98%;accent-color:#54dfd5} #warn{color:#ffc478;min-height:1.5em}
 small{color:#a9c5d3}
 </style>
 <h2>Reference and proportion guide</h2>
-<small>Left joints in cyan · Right in gold · Missing links indicate uncertainty. The guide uses fixed segment lengths.</small>
+<small>Left joints in cyan · Right in gold · Missing links indicate uncertainty. The guide uses calibrated lengths when supplied. The dashed line marks ankle height.</small>
 <p><canvas id="source" width="512" height="512"></canvas>
 <canvas id="guide" width="512" height="512"></canvas></p>
 <div id="read"></div><div id="warn"></div>
@@ -17,6 +17,10 @@ small{color:#a9c5d3}
 <p><button id="play">Play / pause</button><button id="prev">Previous</button><button id="next">Next</button>
 <select id="rate"><option value=".25">¼ speed</option><option value=".5">½ speed</option><option value="1">Real time</option></select>
 <select id="cycle"></select><button id="flag">Next warning</button></p>
+<details><summary>Correct a joint</summary>
+<p>Choose a joint and click its position on the video. The source overlay updates immediately. Export the corrections and rerun with <code>--edits</code> to update the guide and measurements.</p>
+<select id="joint"><option value="">Select joint</option></select>
+<button id="reset">Reset frame to loaded points</button><button id="export">Export corrections</button><span id="status"></span></details>
 <h3>Sampled poses</h3><small>Click a pose to inspect it. Amber edges mark uncertain samples.</small><div id="grid"></div>
 <script>
 const data=/*REPORT*/, images=/*IMAGES*/, el=id=>document.getElementById(id);
@@ -29,6 +33,14 @@ function draw(canvas,p,img){
  if(img)c.drawImage(img,0,0,w,w);
  c.strokeStyle='#ffffff38';c.lineWidth=1;
  for(let i=1;i<10;i++){c.beginPath();c.moveTo(0,i*w/10);c.lineTo(w,i*w/10);c.stroke()}
+ if(!img && data.lengths.ankle_y){
+  c.save();c.strokeStyle='#93c5fd';c.setLineDash([w/60,w/60]);
+  c.beginPath();c.moveTo(0,w*data.lengths.ankle_y);c.lineTo(w,w*data.lengths.ankle_y);c.stroke();c.restore();
+  if(p.neck){
+   const r=w*data.lengths.head/2;
+   c.fillStyle='#dae3fa30';c.beginPath();c.ellipse(w*p.neck[0],w*p.neck[1]-r,r*1.06,r,0,0,Math.PI*2);c.fill();
+  }
+ }
  for(const [a,b] of data.edges){
   if(!p[a]||!p[b])continue;
   c.strokeStyle=b.length>2?'white':b[0]==='l'?'#4ce5e0':'#ffb653';
@@ -39,7 +51,7 @@ function draw(canvas,p,img){
 function show(i){
  index=(i+frames.length)%frames.length;range.value=index;
  const f=frames[index], im=new Image();
- im.onload=()=>{if(index===f.frame) draw(el('source'),f.points,im)};
+ im.onload=()=>{if(index===f.frame) draw(el('source'),{...f.points,...edits[index]},im)};
  im.src='data:image/jpeg;base64,'+images[index];
  draw(el('guide'),f.guide);
  el('read').textContent=(data.start+f.ms/1000).toFixed(2)+' s   ·   Beat '+f.beat.toFixed(2)+'   ·   Knees '+(f.knees.l??'—')+' / '+(f.knees.r??'—')+'   ·   Near floor '+(f.near_floor.join(' ')||'—');
@@ -63,6 +75,32 @@ cycle.onchange=()=>{
   draw(canvas,frames[id].guide);el('grid').append(b)
  }
  jump(ids[0]);
+};
+const edits=structuredClone(data.edits);
+const names={s:'shoulder',e:'elbow',w:'wrist',h:'hip',k:'knee',a:'ankle'};
+for(const key of new Set(data.edges.flat())){
+ const label=key.length===2?(key[0]==='l'?'Left ':'Right ')+names[key[1]]:key;
+ el('joint').add(new Option(label,key));
+}
+el('source').onclick=e=>{
+ const key=el('joint').value;
+ if(!key)return;
+ stop();
+ const box=e.currentTarget.getBoundingClientRect();
+ const change=edits[index]??={};
+ change[key]=[(e.clientX-box.left)/box.width,(e.clientY-box.top)/box.height];
+ el('status').textContent='Edited frame '+index;
+ show(index);
+};
+el('reset').onclick=()=>{
+ if(data.edits[index]) edits[index]=structuredClone(data.edits[index]);
+ else delete edits[index];
+ jump(index);el('status').textContent='Reset frame '+index;
+};
+el('export').onclick=()=>{
+ const link=document.createElement('a');
+ link.href=URL.createObjectURL(new Blob([JSON.stringify(edits,null,2)],{type:'application/json'}));
+ link.download='pose-edits.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000);
 };
 cycle.onchange();
 </script>

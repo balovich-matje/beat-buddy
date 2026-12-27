@@ -12,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SIDES = 'lr'
 PARTS = 'sewhka'
 KEYS = ['root', 'neck', 'nose'] + [s+k for s in SIDES for k in PARTS]
-EDGES = [('neck', 'root'), ('neck', 'nose')] + [
+EDGES = [('root', 'neck'), ('neck', 'nose')] + [
     (a if len(a) > 1 else s+a, s+b) for s in SIDES
     for a, b in [('neck','s'), ('s','e'), ('e','w'), ('root','h'), ('h','k'), ('k','a')]]
 
@@ -60,16 +60,77 @@ def guide(pts, origin, scale, lengths):
     # This is a diagram, not 3D reconstruction or a pose confidence score.
     if 'root' not in pts:
         return {}
-    out = {'root': np.array([.5, .62]) + (pts['root']-origin)*.56/scale}
+    reach = lengths['k'] + lengths['a']
+    anchor = np.array([.5, lengths.get('ankle_y', .93)-reach])
+    out = {'root': anchor + (pts['root']-origin)*(reach/.57)/scale}
     for a, b in EDGES:
         if a not in out or b not in pts:
             continue
         delta = pts[b]-pts[a]
         norm = np.linalg.norm(delta)
+        # Paired hip and shoulder markers collapse in a side view. A
+        # unit vector here would turn tiny tracking noise into a full swing.
+        if b in ('ls','rs','lh','rh'):
+            extent = .18 if b.endswith('s') else .12
+            out[b] = out[a]+delta*lengths[b[1]]/max(norm,extent*scale)
+            continue
         if norm < .02*scale:
             continue
         out[b] = out[a]+delta*lengths[b[-1] if len(b)==2 else b]/norm
     return out
+
+
+def calibrate_floor(frames, lengths):
+    # Use a single vertical translation for the entire take. Pinning
+    # individual drawings to the floor would erase real lift and hide drift.
+    contacts = [max(f['guide'][s+'a'][1] for s in f['near_floor']
+                    if s+'a' in f['guide'])
+                for f in frames if any(s+'a' in f['guide'] for s in f['near_floor'])]
+    if not contacts:
+        raise ValueError('Cannot register guide without ankle contacts')
+    dy = lengths['ankle_y']-float(np.median(contacts))
+    for f in frames:
+        for xy in f['guide'].values():
+            xy[1] = round(xy[1]+dy,5)
+        f['contact_error'] = {s:round(f['guide'][s+'a'][1]-lengths['ankle_y'],5)
+                              for s in f['near_floor'] if s+'a' in f['guide']}
+
+
+def continuity(frames, fps, lengths):
+    # Measure projected endpoint changes relative to limb reach. Avoid
+    # bridging occlusions, or interpreting a fast kick as proof of a swap.
+    for prev, f in zip(frames, frames[1:]):
+        speeds = {}
+        for joint in ('la','ra','lw','rw'):
+            if any(joint not in x['guide'] for x in (prev,f)):
+                continue
+            reach = lengths['k']+lengths['a'] if joint.endswith('a') else lengths['e']+lengths['w']
+            delta = np.subtract(f['guide'][joint],prev['guide'][joint])
+            speeds[joint] = round(float(np.linalg.norm(delta)*fps/reach),3)
+            if speeds[joint] > 18:
+                f['flags'].append('check jump '+joint)
+        f['reach_per_second'] = speeds
+
+
+def corrections(samples, edits):
+    # Never silently select one of several dancers or invent missing joints.
+    output = list(samples)
+    for key, changes in edits.items():
+        i = int(key)
+        if not 0 <= i < len(samples) or len(samples[i]) != 1:
+            raise ValueError('Expected one dancer at frame '+key)
+        person = dict(samples[i][0])
+        for joint, xy in changes.items():
+            if joint not in KEYS:
+                raise ValueError('Unknown joint '+joint)
+            if xy is None:
+                person.pop(joint,None)
+            elif len(xy)==2 and all(isinstance(v,(int,float)) and 0<=v<=1 for v in xy):
+                person[joint] = [*xy,1.]
+            else:
+                raise ValueError('Invalid coordinates at frame '+key)
+        output[i] = [person]
+    return output
 
 
 def band(values):
@@ -112,6 +173,9 @@ def analyze(samples, fps, bpm, beats, keys, threshold, lengths):
                            knees=knees, near_floor=low, wrist_speed=speed, flags=warnings))
     # Keep every repeat separate. Averaging anatomically ambiguous limbs can
     # manufacture a pose the performer never held.
+    if 'ankle_y' in lengths:
+        calibrate_floor(frames, lengths)
+        continuity(frames, fps, lengths)
     groups = []
     for i in range(int(len(samples)*bpm/(60*fps*beats)+1e-6)):
         ids = [round((i*beats+j/keys)*60*fps/bpm) for j in range(beats*keys)]
@@ -127,6 +191,9 @@ def analyze(samples, fps, bpm, beats, keys, threshold, lengths):
                  planted_knee=band([f['knees'][s] for f in frames for s in f['near_floor']
                                     if f['knees'].get(s) is not None]),
                  flagged=sum(bool(f['flags']) for f in frames))
+    if 'ankle_y' in lengths:
+        stats['ankle_error'] = band([v for f in frames for v in f['contact_error'].values()])
+        stats['endpoint_jumps'] = sum(any('check jump' in w for w in f['flags']) for f in frames)
     return dict(stats=stats, frames=frames, cycles=groups, edges=EDGES, fps=fps, bpm=bpm)
 
 
@@ -148,6 +215,7 @@ def main():
     cli.add_argument('--threshold', type=float, default=.3)
     cli.add_argument('--out', type=Path, default=ROOT/'.build/poses')
     cli.add_argument('--lengths', type=Path)
+    cli.add_argument('--edits', type=Path)
     args = cli.parse_args()
     side, x, y = map(int, args.crop.split(','))
     if (min(side, args.fps, args.bpm, args.seconds, args.keys, args.beats) <= 0 or
@@ -156,6 +224,8 @@ def main():
     lengths = dict(neck=.17,nose=.14,s=.08,e=.11,w=.10,h=.045,k=.155,a=.15)
     if args.lengths:
         lengths.update(json.loads(args.lengths.read_text()))
+        if not all(type(v) in (int,float) and 0<v<=1 for v in lengths.values()):
+            cli.error('Profile dimensions must be fractions of the canvas')
     out = args.out.resolve()
     out.mkdir(exist_ok=True, parents=True)
     with tempfile.TemporaryDirectory(dir=out) as tmp:
@@ -167,8 +237,9 @@ def main():
                         f'crop={side}:{side}:{x}:{y},fps={args.fps},scale=512:512',
                         '-start_number','0',tmp/'%06d.png'], check=True)
         samples = scan(exe,tmp)
-        report = analyze(samples,args.fps,args.bpm,args.beats,args.keys,args.threshold,lengths)
-        report.update(start=args.start, crop=args.crop, lengths=lengths, threshold=args.threshold)
+        edits = json.loads(args.edits.read_text()) if args.edits else {}
+        report = analyze(corrections(samples,edits),args.fps,args.bpm,args.beats,args.keys,args.threshold,lengths)
+        report.update(edits=edits, start=args.start, crop=args.crop, lengths=lengths, threshold=args.threshold)
         import base64
         import io
         previews = []
