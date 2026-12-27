@@ -188,7 +188,7 @@ def main():
     env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
     subprocess.run([exe, '--atlas', args.pack, out/'atlas.png'], check=True, env=env)
     with Image.open(out/'atlas.png') as image:
-        count = 219 if image.height == 14 * 320 else 207
+        count = {13: 207, 14: 219, 15: 227}[image.height // 320]
         env["BEATBUDDY_FRAMES"] = str(count)
         atlas = np.array([landmarks(image.crop((x, y, x+320, y+320)))
                           for i in range(count) for x, y in [(i%16*320, i//16*320)]])
@@ -219,7 +219,7 @@ def main():
                 for fps in (30, 60):
                     key = f'{case} {style} {fps}fps'
                     result, frames = analyze(trace, atlas, facing, fps,
-                                             toes if count == 219 and style == "Shuffle" else None)
+                                             toes if count >= 219 and style == "Shuffle" else None)
                     if case != 'live' and style in ('Headbanging', 'Metal'):
                         period = 60000 / int(case)
                         down = frames[:, 1] == (143 if style == 'Headbanging' else 199)
@@ -237,7 +237,7 @@ def main():
                         result['beats'] = [beat_audit(frames, style, ref) for ref in references.values()]
                     reports[key] = result
                     events = result['events']
-                    if count == 219 and style == 'Shuffle':
+                    if count >= 219 and style == 'Shuffle':
                         # Review a full left/right cycle even on a clean run.
                         active = np.flatnonzero((frames[:, 7] > 0) & (frames[:, 5] >= 24))
                         if len(active):

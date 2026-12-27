@@ -1,5 +1,7 @@
 # Create a character with up to eleven dances
 
+Use `--wheels` for prepare, build, check and export for the full 227-frame set. This includes the glide sheets below. Sheet 29 adds Jumpstyle rear grabs, back kicks, a knee lift, side kicks and a crossed landing as step188.png through step195.png. Keep the upper silhouette centered, with a consistent standing height. The new archive requires an app that supports 227 frames. Existing shorter packs retain their previous Jumpstyle sequence.
+
 Use `--glide` for prepare, build, check and export to include the 219-frame Shuffle extension. Sheet 27 uses four profile glide poses across the top. Sheet 28 uses four diagonal pivots and four side-view weight transfers. Use the same head height and leg widths as the existing Shuffle poses. Check the toe contact points against the reference at desktop size. Older clients need a compatible shorter archive.
 
 The glide build scales each sheet uniformly against its upright poses. Check and export print a review warning for standing-height differences above 2.5% and profile upper-silhouette width relative to height differing by more than 6% from sheet 27. Compare the previews before accepting a warning. Hair and hats can change silhouette width, and the check does not measure individual bones.

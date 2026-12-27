@@ -3,6 +3,8 @@
 #include "footwork.h"
 
 inline Step danceStep(const Skin &skin, const Beat &music, int dance) {
+  if (dance == 2 && skin.wheels())
+    return jumpWheels(music);
   if (dance == 1 && skin.glide())
     return Glide::shuffle(music);
   if (dance == 10 && skin.metal())

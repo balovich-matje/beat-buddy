@@ -656,7 +656,7 @@ struct Studio : QWidget {
         btn->setStyleSheet("QToolButton { padding-top:14px; }");
         btn->setToolTip(skin.coverage());
         btn->setAccessibleDescription(skin.coverage());
-        if (!skin.glide()) {
+        if (!skin.wheels()) {
           auto *badge = new QLabel(uiText("Incomplete"), btn);
           badge->setObjectName("incomplete");
           badge->setAttribute(Qt::WA_TransparentForMouseEvents);
@@ -1903,7 +1903,7 @@ int main(int argc, char **argv) {
     for (auto *card : ui.cards) {
       auto &skin = cast[card->property("idx").toInt()];
       if (card->iconSize() != QSize(90, 72) || card->toolTip().isEmpty() ||
-          bool(card->findChild<QLabel *>("incomplete")) == skin.glide())
+          bool(card->findChild<QLabel *>("incomplete")) == skin.wheels())
         return 60;
     }
     if (ui.packFooter.isHidden() || ui.packFooter.findChildren<QPushButton *>().size() != 3)

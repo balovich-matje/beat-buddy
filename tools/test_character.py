@@ -37,9 +37,12 @@ class CharacterTest(unittest.TestCase):
     def test_glide(self):
         self.round_trip(False, glide=True)
 
-    def round_trip(self, turns, dash=False, metal=False, glide=False):
-        files = kit.GLIDE_FILES if glide else kit.METAL_FILES if metal else kit.DASH_FILES if dash else kit.TURN_FILES if turns else kit.FILES
-        last = 28 if glide else 26 if metal else 25 if dash else 22 if turns else 20
+    def test_wheels(self):
+        self.round_trip(False, wheels=True)
+
+    def round_trip(self, turns, dash=False, metal=False, glide=False, wheels=False):
+        files = kit.WHEEL_FILES if wheels else kit.GLIDE_FILES if glide else kit.METAL_FILES if metal else kit.DASH_FILES if dash else kit.TURN_FILES if turns else kit.FILES
+        last = 29 if wheels else 28 if glide else 26 if metal else 25 if dash else 22 if turns else 20
         with tempfile.TemporaryDirectory() as tmp, patch.object(kit, "ROOT", Path(tmp)):
             (kit.ROOT / "Characters").mkdir()
             work = kit.ROOT / ".build/art/test"
@@ -47,7 +50,9 @@ class CharacterTest(unittest.TestCase):
 
             def run(action, value="Test"):
                 args = ["character.py", action, "test", str(value)]
-                if glide and action != "extract":
+                if wheels and action != "extract":
+                    args.append("--wheels")
+                elif glide and action != "extract":
                     args.append("--glide")
                 elif metal and action != "extract":
                     args.append("--metal")
@@ -60,7 +65,7 @@ class CharacterTest(unittest.TestCase):
 
             run("prepare")
             index = json.loads((work / "frames.json").read_text())
-            self.assertEqual(len(index), 219 if glide else 207 if metal else 199 if dash else 175 if turns else 159)
+            self.assertEqual(len(index), 227 if wheels else 219 if glide else 207 if metal else 199 if dash else 175 if turns else 159)
             self.assertEqual([entry["file"] for entry in index], files)
             self.assertEqual([index[i]["sheet"] for i in (31, 63, 79, 95, 103, 111, 127, 143, 151)],
                              [5, 9, 11, 13, 14, 15, 17, 19, 20])

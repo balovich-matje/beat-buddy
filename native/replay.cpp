@@ -16,9 +16,8 @@ struct Replay {
   WaveClock wave;
   HeadbangClock head;
   Replay() {
-    const bool glide = motionStyle >= 0 &&
-                       qEnvironmentVariableIntValue("BEATBUDDY_FRAMES") == 219;
-    skin.frames.resize(glide ? 219 : 207);
+    const int count = qEnvironmentVariableIntValue("BEATBUDDY_FRAMES");
+    skin.frames.resize(motionStyle >= 0 && (count == 219 || count == 227) ? count : 207);
     skin.hasFootwork = skin.extendedSteps = skin.shuffleSteps = skin.armSteps =
         skin.industrialSteps = true;
   }

@@ -212,6 +212,59 @@ inline Step shuffle(const Beat &music) {
 }
 } // namespace Glide
 
+// One wheel per 32 beats. Hold the accent and use the offbeat for
+// recovery. Quiet substitutions preserve facing across energy changes.
+inline Step jumpWheels(const Beat &music) {
+  // Four beats per row, ordered as contact / recovery pairs.
+  static constexpr int keys[][8] = {
+      {67, 68, 223, 66, 222, 221, 224, 170}, // cross, side kick, knee grab
+      {41, 59, 219, 220, 219, 42, 74, 62}, // heel hook and rear extension
+      {169, 170, 65, 64, 70, 69, 167, 171},
+      {73, 219, 225, 75, 76, 77, 226, 165}, // turn through the rear grab
+      {159, 162, 75, 225, 220, 219, 61, 60},
+      {39, 40, 72, 170, 224, 221, 222, 223},
+      {66, 68, 63, 71, 73, 74, 41, 62},
+      {221, 222, 223, 67, 70, 69, 65, 68}};
+  const double b = std::max(0., music.songBeat);
+  const int beat = int(b), slot = beat % 32;
+  const double phase = b - beat;
+  const bool quiet = music.motion == Motion::Rest && !music.drop;
+  const bool strong = music.motion == Motion::Dance || music.drop;
+  const bool reverse = ((beat / 32) % 2 != 0) != (slot >= 16);
+  int pose = keys[slot / 4][slot % 4 * 2 + int(phase * 2)];
+  // Alternate rear footwork on the mirrored pass.
+  if (beat / 32 % 2 && slot >= 13 && slot <= 17) {
+    constexpr int sweep[] = {225, 172, 163, 164, 166, 160, 161, 159, 174, 225};
+    pose = sweep[(slot - 13) * 2 + int(phase * 2)];
+    if (pose == 174)
+      return {174, !reverse, 0., (quiet ? .005 : .015) * std::sin(phase * 3.14159265)};
+  }
+  if (quiet) {
+    // Let a few planted beats breathe during breakdowns.
+    if (slot == 0 || slot == 9 || slot == 24 || slot == 31)
+      pose = keys[slot / 4][slot % 4 * 2];
+    switch (pose) {
+    case 219: pose = 59; break;
+    case 220: pose = 41; break;
+    case 222: pose = 67; break;
+    case 224: pose = 71; break;
+    case 225: pose = 172; break;
+    case 226: pose = 76; break;
+    }
+  }
+  // Short pickup before a landing. Leave the kicks visible for half a beat.
+  if (strong && phase >= .75 && music.bpm < 165) {
+    if (slot == 8) pose = 168;
+    if (slot == 14) pose = 78;
+    if (slot == 16) pose = 173;
+    if (slot == 24) pose = 64;
+  }
+  double lift = quiet ? .005 : strong ? .036 : .015;
+  if (strong && (slot == 6 || slot == 14 || slot == 20 || slot == 25))
+    lift += .025;
+  return {pose, reverse, 0., lift * std::sin(phase * 3.14159265)};
+}
+
 // Sheet rows: running man, heel/toe, jumpstyle, turn. Negative cues mirror
 // a pose using -(index + 1), so even pose zero can face either way.
 inline Step footwork(const Beat &music, int dance, bool extended,
