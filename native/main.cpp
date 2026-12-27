@@ -279,7 +279,7 @@ struct Overlay : QWidget {
         if ((dance == 7 || dance == 10) && headBeat)
           music = *headBeat;
         auto step = dance == 9 ? dashWave(music, waveMotif)
-                               : danceStep(cast[skin], music, dance, jumpIntensity.turns);
+                               : danceStep(cast[skin], music, dance, jumpIntensity);
         paintedBeat = music.songBeat;
         k = step.frame;
         flip ^= step.reverse;
@@ -1632,6 +1632,25 @@ int main(int argc, char **argv) {
           return 61;
       }
     }
+    // Extended kicks should resolve into a flexed recovery on the
+    // same beat. Include every combination at several listening tempos.
+    for (int bpm : {95, 135, 175, 195}) {
+      Beat beat;
+      beat.bpm = bpm;
+      beat.motion = Motion::Dance;
+      int held = 0, hits = 0;
+      for (int ms = 0; ms < 64 * 60000 / bpm; ms += 10) {
+        beat.songBeat = ms * bpm / 60000.;
+        int pose = jumpCombo(beat, 0).frame;
+        bool extended = pose == 39 || pose == 41 || pose == 69 || pose == 73 ||
+                        pose == 167 || pose == 220 || pose == 222 || pose == 235 ||
+                        pose == 239 || pose == 240 || pose == 241 || pose == 242;
+        if (extended && !held) ++hits;
+        held = extended ? held + 10 : 0;
+        if (held > 110) return 93;
+      }
+      if (!hits) return 94;
+    }
     // A turn must finish in order even if the beat loses intensity.
     for (int turns : {1, 2}) {
       Beat beat;
@@ -1646,7 +1665,7 @@ int main(int argc, char **argv) {
         }
         previous = pose.frame;
       }
-      if (frames != turns * 8 + (turns == 1) || previous != 223)
+      if (frames != turns * 8 + 1 || previous != 223)
         return 91;
     }
     {

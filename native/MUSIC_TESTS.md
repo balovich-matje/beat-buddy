@@ -97,3 +97,5 @@ With 227 frames, review two consecutive 32-beat cycles. The second cycle mirrors
 
 
 With 243 frames, poses 227–234 are a pivot with headings 0, -45, -90, -135, 180, 135, 90, 45. Poses 235–242 use 0, 0, 0, 0, -45, -45, 0, 0. A full spin crosses the back once. A double crosses twice. Check a sustained passage and a breakdown, since the decision is made at bar entry. The smoke test checks spin order, cooldown and completion through an intensity change.
+
+The 243-frame Jumpstyle routine uses full leg extensions as short accents in high energy phrases. The smoke test samples all combinations every 10 ms at 95, 135, 175 and 195 BPM and limits consecutive extended poses to 110 ms on a steady clock. This is a pose classification, not a measurement of joint angles. Actual paint intervals can vary. A single turn takes one beat through 160 BPM and 1.5 beats above it. Double turns take two beats and are restricted to the lower tempo range. At 30 fps, an individual spin angle can appear for a single frame. Check for skipped angles and unintended reversals.

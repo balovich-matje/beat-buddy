@@ -46,7 +46,7 @@ struct Replay {
       if (!raw.active)
         return Step{6, false, 0, 0};
       auto step = style == 9 ? dashWave(raw, motif)
-                             : danceStep(skin, musicFor(style), style, jump.turns);
+                             : danceStep(skin, musicFor(style), style, jump);
       if (step.frame < 0 || step.frame >= skin.frames.size() ||
           !std::isfinite(step.slide) || !std::isfinite(step.lift))
         qFatal("Invalid dance step");
