@@ -115,7 +115,7 @@ struct Overlay : QWidget {
     const auto &s = cast[skin];
     if ((style == 5 && !s.armSteps) || (style == 6 && !s.industrialSteps) ||
         (style >= 7 && !s.bonusSteps()) || (style == 9 && !s.dashWave()) ||
-        (style == 10 && !s.metal()))
+        (style == 10 && !s.metal()) || (style >= 11 && !s.hardjump()))
       return 3;
     return style;
   }
@@ -384,6 +384,8 @@ struct Studio : QWidget {
       names << "Dash Wave";
     if (skin.metal())
       names << "Metal";
+    if (skin.hardjump())
+      names << "Hardjump 4 (test)" << "Hardjump 6 (test)";
     return names;
   }
   QLabel status;
@@ -1262,8 +1264,8 @@ int main(int argc, char **argv) {
     PaintAudit session;
     bool valid = false;
     const int style = args.value(5).toInt(&valid);
-    if (args.size() != 6 || !valid || style < 0 || style >= 11 ||
-        !loadPack(args[2]) || !cast.first().metal() ||
+    if (args.size() != 6 || !valid || style < 0 || style >= 13 ||
+        !loadPack(args[2]) || !cast.first().metal() || (style >= 11 && !cast.first().hardjump()) ||
         !session.prepare(args[3], args[4]))
       return 80;
     prefs->setValue("dance", style);
@@ -1396,7 +1398,7 @@ int main(int argc, char **argv) {
       ui.selectSkin(cast[i].name);
       if (ui.danceNames().at(2) != "Jumpstyle")
         return 11;
-      const int styles = cast[i].metal() ? 11 : cast[i].dashWave() ? 10 : cast[i].bonusSteps() ? 9 : cast[i].industrialSteps ? 7
+      const int styles = cast[i].hardjump() ? 13 : cast[i].metal() ? 11 : cast[i].dashWave() ? 10 : cast[i].bonusSteps() ? 9 : cast[i].industrialSteps ? 7
                           : cast[i].armSteps ? 6 : 4;
       if (cast[i].bonusSteps() && ui.danceNames().size() != styles)
         return 44;
@@ -1631,6 +1633,28 @@ int main(int argc, char **argv) {
         if ((b == 39 && motif != 1) || (b == 44 && motif != 0))
           return 61;
       }
+    }
+    // Experimental loops stay on their own grid through energy changes.
+    for (int length : {4, 6}) {
+      Beat test;
+      test.bpm = 150;
+      QSet<int> contacts;
+      for (int ms = 0; ms < 400 * length; ms += 16) {
+        test.songBeat = ms / 400.;
+        const auto step = hardjump(test, length == 6);
+        if (step.frame < 243 || step.frame >= 259 || step.reverse ||
+            (ms % 400 == 0 && step.lift != 0))
+          return 95;
+        if (ms % 400 == 0)
+          contacts.insert(step.frame);
+        test.songBeat += length;
+        test.drop = true;
+        if (hardjump(test, length == 6).frame != step.frame)
+          return 96;
+        test.drop = false;
+      }
+      if (contacts.size() != length)
+        return 97;
     }
     // Extended kicks should resolve into a flexed recovery on the
     // same beat. Include every combination at several listening tempos.

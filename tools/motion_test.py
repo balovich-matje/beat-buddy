@@ -172,7 +172,7 @@ def main():
     parser.add_argument('pack', type=Path)
     parser.add_argument('--track', type=Path)
     parser.add_argument('--baseline', type=Path, help='Previous summary.json from the same inputs')
-    parser.add_argument('--styles', nargs='+', choices=STYLES, default=STYLES)
+    parser.add_argument('--styles', nargs='+', choices=STYLES + ["Hardjump4", "Hardjump6"], default=STYLES)
     parser.add_argument('--facing', type=Path)
     parser.add_argument('--toes', type=Path, help='Unmirrored toe X offsets on a 512 px canvas')
     parser.add_argument('--out', type=Path, default=ROOT/'.build/motion')
@@ -188,7 +188,7 @@ def main():
     env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
     subprocess.run([exe, '--atlas', args.pack, out/'atlas.png'], check=True, env=env)
     with Image.open(out/'atlas.png') as image:
-        count = {13: 207, 14: 219, 15: 227, 16: 243}[image.height // 320]
+        count = {13: 207, 14: 219, 15: 227, 16: 243, 17: 259}[image.height // 320]
         env["BEATBUDDY_FRAMES"] = str(count)
         atlas = np.array([landmarks(image.crop((x, y, x+320, y+320)))
                           for i in range(count) for x, y in [(i%16*320, i//16*320)]])
@@ -210,7 +210,10 @@ def main():
             cases = {'live': [pcm, '0', '768', '0.5']}
         for case, params in cases.items():
             for style in args.styles:
-                data = subprocess.check_output([exe, '--motion', str(STYLES.index(style)), *params], env=env)
+                if style.startswith('Hardjump') and count != 259:
+                    parser.error('Hardjump tests require a 259-frame pack')
+                index = (STYLES + ["Hardjump4", "Hardjump6"]).index(style)
+                data = subprocess.check_output([exe, '--motion', str(index), *params], env=env)
                 trace = np.loadtxt(io.BytesIO(data), ndmin=2)
                 if (len(trace) < 5 or trace.shape[1] != 9 or not np.isfinite(trace).all()
                         or np.any(np.diff(trace[:, 0]) <= 0) or np.any((trace[:, 1] < 0) | (trace[:, 1] >= count))):

@@ -114,6 +114,8 @@ draw(0);requestAnimationFrame(tick);
     return report
 
 
+STYLES = STYLES + ["Hardjump4", "Hardjump6"]
+
 def main():
     app = ROOT/'.build/preview/BeatBuddy'
     if sys.platform == 'darwin':
@@ -134,8 +136,10 @@ def main():
     pack = args.pack.resolve()
     skin = json.loads((pack/'pack.json').read_text())['skins'][0]
     count = 31 + len(skin['footwork'])
-    if count not in (207, 219, 227, 243):
-        parser.error('Expected 207, 219, 227 or 243 frames in first skin')
+    if count not in (207, 219, 227, 243, 259):
+        parser.error('Expected 207, 219, 227, 243 or 259 frames in first skin')
+    if args.style.startswith('Hardjump') and count != 259:
+        parser.error('Hardjump tests require a 259-frame pack')
     parent = ROOT/'.build/paint'
     parent.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(dir=parent))/'frames'
