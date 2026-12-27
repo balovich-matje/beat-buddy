@@ -85,3 +85,9 @@ python3 -m unittest tools.test_paint_test
 Use --app with the native executable path for other build layouts. Choose 2–30 seconds. The test starts cold at the requested offset, feeds decoded audio silently in real time and shows a temporary click-through dancer with isolated settings. It records only the dancer's Qt drawing surface. The extra image copy adds some cost. Captures are limited to 384 MiB.
 
 Open the printed review.html under .build/paint to step through the PNGs. The same folder contains paint.csv, reference.txt and report.json. Times start at the beginning of the test segment. First active time includes audio detection and the first active paint. Active gaps flag paint intervals over 24 ms. Compare individual pose disagreements against unmatched runs, which indicate a whole reference pose was absent from the corresponding window. The reference uses the same audio on an ideal 16 ms timer. Neither measurement includes compositor delays or physical display timing.
+
+### Jumpstyle transition checks
+
+The extended Jumpstyle routine uses 32 beats and mirrors the next cycle. The native smoke test checks the 40-pose vocabulary and the maximum 45-degree turn between adjacent keys at every intensity, including changes on half beats. Live replay and the overlay latch intensity for each half beat so a new accent cannot interrupt a pair of quarter-beat drawings. This still allows a correction to the beat clock itself.
+
+For a pack-specific check, run the motion test with --styles Jumpstyle and --facing using measured directions. Review turns, skipped drawings and single-frame poses at both frame rates. Use the paint test on suspected interruptions. A large silhouette change during a tuck or a kick can be intentional.

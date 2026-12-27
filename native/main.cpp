@@ -103,6 +103,8 @@ struct Overlay : QWidget {
   PaintAudit *audit = nullptr;
   LockHint hint{this};
   ShuffleClock shuffleClock;
+  JumpIntensity jumpIntensity;
+  std::optional<Beat> jumpBeat;
   std::optional<Beat> headBeat;
   int waveMotif = -1;
   std::optional<Beat> liveShuffleBeat;
@@ -269,6 +271,8 @@ struct Overlay : QWidget {
       bool arms = dance >= 4 && cast[skin].armSteps;
       if (arms || (dance != 4 && cast[skin].hasFootwork)) {
         Beat music = rhythm;
+        if (dance == 2 && jumpBeat)
+          music = *jumpBeat;
         if (dance == 1 && liveShuffleBeat)
           music = *liveShuffleBeat;
         if ((dance == 7 || dance == 10) && headBeat)
@@ -1164,11 +1168,17 @@ struct Studio : QWidget {
       }
       const auto head = rhythm.active ? headClock.advance(rhythm) : rhythm;
       const int wave = rhythm.active ? waveClock.advance(rhythm) : -1;
-      const bool liveShuffle = (live || audit) && rhythm.active;
+      const bool liveMusic = (live || audit) && rhythm.active;
       for (auto *d : dancers) {
         d->headBeat = head;
         d->waveMotif = wave;
-        if (liveShuffle && d->danceStyle() == 1 && cast[d->skin].shuffleSteps)
+        if (liveMusic && d->danceStyle() == 2 && cast[d->skin].jumpTurns())
+          d->jumpBeat = d->jumpIntensity.advance(rhythm);
+        else {
+          d->jumpBeat.reset();
+          d->jumpIntensity = {};
+        }
+        if (liveMusic && d->danceStyle() == 1 && cast[d->skin].shuffleSteps)
           d->liveShuffleBeat = d->shuffleClock.advance(rhythm, now);
         else {
           d->liveShuffleBeat.reset();
@@ -1624,6 +1634,36 @@ int main(int argc, char **argv) {
     {
       Beat sample;
       sample.motion = Motion::Dance;
+      // Check both mirrored cycles and every permitted intensity change.
+      auto heading = [](Step step) {
+        int f = step.frame;
+        int angle = f == 174 ? 135
+                    : f == 75 || f == 172 ? -135
+                    : f >= 76 && f <= 78 || f >= 159 && f <= 166 || f == 173 ? 180
+                    : f >= 39 && f <= 42 || f >= 59 && f <= 61 ||
+                      f == 73 || f == 74 ? -90
+                    : f == 62 || f == 63 || f == 71 || f == 72 ||
+                      f >= 167 && f <= 171 ? -45 : 0;
+        return step.reverse ? -angle : angle;
+      };
+      for (int tick = 0; tick < 256; ++tick) {
+        for (auto before : {Motion::Rest, Motion::Sway, Motion::Dance}) {
+          for (auto after : {Motion::Rest, Motion::Sway, Motion::Dance}) {
+            JumpIntensity clock;
+            Beat input;
+            input.songBeat = tick / 4.;
+            input.motion = before;
+            int a = heading(footwork(clock.advance(input), 2, true, true, true));
+            input.songBeat += .25;
+            input.motion = after;
+            auto next = clock.advance(input);
+            int b = heading(footwork(next, 2, true, true, true));
+            if (next.motion != (tick % 2 ? after : before) ||
+                std::abs(std::remainder(b - a, 360.)) > 45)
+              return 89;
+          }
+        }
+      }
       QSet<int> jumpKeys;
       int spin = 0, classic = 0;
       for (int tick = 0; tick < 512; ++tick) {

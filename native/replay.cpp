@@ -12,6 +12,7 @@ struct Replay {
   Skin skin;
   LiveBeatDisplay display;
   ShuffleClock shuffle;
+  JumpIntensity jump;
   WaveClock wave;
   HeadbangClock head;
   Replay() {
@@ -27,15 +28,19 @@ struct Replay {
       wave = {};
       head = {};
       shuffle = {};
+      jump = {};
     }
     if (live && raw.active)
       raw.beat = raw.songBeat = display.advance(raw.songBeat, raw.bpm, now);
     auto h = raw.active ? head.advance(raw) : raw;
     int motif = raw.active ? wave.advance(raw) : -2;
+    auto kicks = live && raw.active ? jump.advance(raw) : raw;
     auto glide = live && raw.active ? shuffle.advance(raw, now) : raw;
     if (ms < 0)
       return;
     auto musicFor = [&](int style) -> const Beat & {
+      if (style == 2)
+        return kicks;
       return style == 1 ? glide : (style == 7 || style == 10) ? h : raw;
     };
     auto stepFor = [&](int style) {

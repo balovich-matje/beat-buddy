@@ -37,6 +37,25 @@ struct ShuffleClock {
   }
 };
 
+// Finish the current pair of quarter-beat drawings before switching
+// intensity. The underlying beat and its timing remain untouched.
+struct JumpIntensity {
+  int half = -1;
+  Motion motion = Motion::Rest;
+  bool drop = false;
+  Beat advance(Beat input) {
+    const int slot = int(input.songBeat * 2);
+    if (slot != half) {
+      half = slot;
+      motion = input.motion;
+      drop = input.drop;
+    }
+    input.motion = motion;
+    input.drop = drop;
+    return input;
+  }
+};
+
 struct Step {
   int frame;
   bool reverse;
@@ -243,43 +262,36 @@ inline Step footwork(const Beat &music, int dance, bool extended,
                                   -37, -35, 36,  34,  -38, -36, 37,  31};
   const bool freestyleKick = dance == 0 && (beat / 4) % 4 == 2;
   if (turns && dance == 2) {
-    // One beat per row. Turn through profile before showing the back,
-    // then unwind through the opposite shoulder. Keep quiet steps planted.
-    static constexpr int paths[][4] = {
-        {8, 9, 10, 31}, {29, 30, 28, 11}, {32, 33, 34, 35},
-        {36, 37, 38, 39}, {42, 40, 41, 43}, {136, 137, 138, 139},
-        {140, 141, 142, 143}, {44, 45, 46, 47}, {132, 133, 134, 135},
-        {130, 129, 128, 131}, {143, 141, 140, 31}};
-    static constexpr int sequence[] = {
-        0, 1, 5, 2, 3, 4, 0, 5, 6, 7, 8, 9, 10, 1, 2, 3,
-        5, 4, 2, 0, 6, 9, 7, 10, 3, 1, 0, 4, 5, 2, 1, 3};
-    static constexpr int light[] = {10, 31, 36, 39, 38, 35, 137, 139};
-    // Two keys per beat for steady music. Follow the same turn landmarks
-    // as the faster sequence, with time to read each kick and recovery.
-    static constexpr int steady[][8] = {
-        {8, 9, 10, 31, 136, 137, 34, 35},      // profile to crossover
-        {36, 37, 42, 41, 8, 9, 138, 139},      // scissors and pivot prep
-        {140, 141, 44, 45, 132, 133, 130, 129}, // turn away
-        {143, 141, 29, 30, 32, 33, 38, 39},    // unwind and kick
-        {136, 137, 42, 40, 34, 35, 10, 9},
-        {140, 141, 128, 131, 46, 47, 143, 140},
-        {36, 37, 28, 11, 8, 9, 41, 43},
-        {138, 139, 32, 33, 29, 30, 38, 31}};
+    // All intensities share the same route. Each row spans one beat.
+    // Landmarks in columns zero and two also form the slower routine.
+    // Change mirror only while facing away or passing through the front.
+    static constexpr int route[32][4] = {
+        {39, 60, 40, 41}, {60, 61, 59, 42}, {167, 171, 168, 170}, {64, 65, 66, 68},
+        {67, 68, 69, 70}, {63, 71, 73, 74}, {42, 40, 41, 62}, {169, 168, 170, 171},
+        {73, 74, 75, 172}, {77, 76, 160, 159}, {163, 164, 165, 166}, {162, 161, 76, 77},
+        {172, 75, 74, 61}, {59, 42, 62, 71}, {65, 64, 68, 66}, {67, 68, 69, 70},
+        {171, 170, 169, 168}, {74, 73, 72, 71}, {65, 66, 71, 62}, {41, 40, 59, 42},
+        {74, 73, 75, 172}, {160, 159, 161, 162}, {76, 77, 78, 173},
+        {-175, 172, 42, 62}, // mirrored 174 looks over the exit shoulder
+        {71, 64, 67, 68}, {69, 70, 171, 62}, {41, 40, 60, 42}, {73, 74, 72, 71},
+        {171, 170, 169, 168}, {65, 64, 66, 67}, {68, 69, 70, 71}, {171, 168, 62, 71}};
     int slot = beat % 32;
-    int path = sequence[slot];
-    int pose = quiet ? light[beat % 8] : strong ? paths[path][tick % 4]
-                                              : steady[slot / 4][(tick / 2) % 8];
     bool reverse = (beat / 32) % 2;
-    if ((slot >= 12 && slot < 20) || slot >= 23)
+    if ((slot >= 12 && slot < 21) || slot >= 23)
       reverse = !reverse;
+    const bool pivot = slot == 8 || slot == 12 || slot == 13 || slot == 17 ||
+                       slot == 18 || slot == 20 || slot == 23 || slot == 25;
+    const int key = quiet && !pivot ? 0 : strong ? tick % 4 : tick % 4 / 2 * 2;
+    int pose = route[slot][key];
+    if (pose < 0) {
+      pose = -pose - 1;
+      reverse = !reverse;
+    }
     double height = quiet ? .005 : !strong ? .015 : music.drop ? .07 : .04;
-    // Scissor switches and tucks peak while both feet are off the floor.
-    if (!strong && !quiet && (slot == 5 || slot == 14 || slot == 22 ||
-                              slot == 27 || slot == 29))
-      height += .025;
-    if (strong && (path == 4 || path == 6 || path == 7))
-      height += .04;
-    return {31 + pose, reverse, 0., height * pulse};
+    if (!quiet && (slot == 5 || slot == 8 || slot == 17 || slot == 20 ||
+                   slot == 22 || slot == 27))
+      height += strong ? .04 : .025;
+    return {pose, reverse, 0., height * pulse};
   }
   if (dance == 1 && shuffleSteps) {
     // Four beats per row. Hold gestures through the quarter beat while
