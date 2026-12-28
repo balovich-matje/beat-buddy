@@ -127,7 +127,7 @@ inline QString uiText(const QString &english) {
       {"Shuffle glide", "Скольжение шаффла"},
       {"Missing ", "Отсутствуют — "},
       {"%1 of 267 frames", "Кадры — %1 из 267"},
-      {"Hardjump Lab", "Хардджамп (тест)"},
+      {"Jumpstyle 2.0", "Джампстайл 2.0"},
       {"Metal", "Метал"},
       {"Freestyle", "Фристайл"},
       {"Shuffle", "Шаффл"},

@@ -172,7 +172,7 @@ def main():
     parser.add_argument('pack', type=Path)
     parser.add_argument('--track', type=Path)
     parser.add_argument('--baseline', type=Path, help='Previous summary.json from the same inputs')
-    parser.add_argument('--styles', nargs='+', choices=STYLES + ["HardjumpLab"], default=STYLES)
+    parser.add_argument('--styles', nargs='+', choices=STYLES + ["Jumpstyle2"], default=STYLES)
     parser.add_argument('--facing', type=Path)
     parser.add_argument('--toes', type=Path, help='Unmirrored toe X offsets on a 512 px canvas')
     parser.add_argument('--out', type=Path, default=ROOT/'.build/motion')
@@ -210,9 +210,9 @@ def main():
             cases = {'live': [pcm, '0', '768', '0.5']}
         for case, params in cases.items():
             for style in args.styles:
-                if style.startswith('Hardjump') and count != 267:
-                    parser.error('Hardjump tests require a 267-frame pack')
-                index = (STYLES + ["HardjumpLab"]).index(style)
+                if style == 'Jumpstyle2' and count != 267:
+                    parser.error('Jumpstyle 2 tests require a 267-frame pack')
+                index = (STYLES + ["Jumpstyle2"]).index(style)
                 data = subprocess.check_output([exe, '--motion', str(index), *params], env=env)
                 trace = np.loadtxt(io.BytesIO(data), ndmin=2)
                 if (len(trace) < 5 or trace.shape[1] != 9 or not np.isfinite(trace).all()

@@ -38,7 +38,7 @@ struct Replay {
     if (ms < 0)
       return;
     auto musicFor = [&](int style) -> const Beat & {
-      if (style == 2)
+      if (style == 2 || style == 11)
         return kicks;
       return style == 1 ? glide : (style == 7 || style == 10) ? h : raw;
     };

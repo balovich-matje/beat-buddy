@@ -272,7 +272,7 @@ struct Overlay : QWidget {
       bool arms = dance >= 4 && cast[skin].armSteps;
       if (arms || (dance != 4 && cast[skin].hasFootwork)) {
         Beat music = rhythm;
-        if (dance == 2 && jumpBeat)
+        if ((dance == 2 || dance == 11) && jumpBeat)
           music = *jumpBeat;
         if (dance == 1 && liveShuffleBeat)
           music = *liveShuffleBeat;
@@ -385,7 +385,7 @@ struct Studio : QWidget {
     if (skin.metal())
       names << "Metal";
     if (skin.hardjump())
-      names << "Hardjump Lab";
+      names << "Jumpstyle 2.0";
     return names;
   }
   QLabel status;
@@ -1175,7 +1175,7 @@ struct Studio : QWidget {
       for (auto *d : dancers) {
         d->headBeat = head;
         d->waveMotif = wave;
-        if (rhythm.active && d->danceStyle() == 2 && cast[d->skin].jumpTurns() &&
+        if (rhythm.active && (d->danceStyle() == 2 || d->danceStyle() == 11) && cast[d->skin].jumpTurns() &&
             (liveMusic || cast[d->skin].spins()))
           d->jumpBeat = d->jumpIntensity.advance(rhythm);
         else {
@@ -1399,12 +1399,24 @@ int main(int argc, char **argv) {
       if (ui.danceNames().at(2) != "Jumpstyle")
         return 11;
       if (cast[i].hardjump()) {
-        for (int tick = 0; tick < 48; ++tick) {
-          Beat clock{};
-          clock.songBeat = (tick + .01) / 6.;
-          if (danceStep(cast[i], clock, 11).frame != 243 + tick % 24)
-            return 96;
+        JumpIntensity state;
+        Beat clock{};
+        clock.motion = Motion::Dance;
+        clock.bpm = 150;
+        int changes = 0, previous = -1;
+        QSet<int> seen;
+        for (int tick = 0; tick < 64 * 24; ++tick) {
+          clock.songBeat = tick / 24.;
+          auto input = state.advance(clock);
+          const int frame = danceStep(cast[i], input, 11, state).frame;
+          if (frame < 0 || frame >= cast[i].frames.size()) return 96;
+          seen.insert(frame);
+          changes += frame != previous;
+          previous = frame;
         }
+        if (changes < 170 || changes > 230 || seen.size() < 38 ||
+            !seen.contains(243) || !seen.contains(219) || !seen.contains(231))
+          return 97;
       }
       const int styles = cast[i].hardjump() ? 12 : cast[i].metal() ? 11 : cast[i].dashWave() ? 10 : cast[i].bonusSteps() ? 9 : cast[i].industrialSteps ? 7
                           : cast[i].armSteps ? 6 : 4;

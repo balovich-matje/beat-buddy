@@ -114,7 +114,7 @@ draw(0);requestAnimationFrame(tick);
     return report
 
 
-STYLES = STYLES + ["HardjumpLab"]
+STYLES = STYLES + ["Jumpstyle2"]
 
 def main():
     app = ROOT/'.build/preview/BeatBuddy'
@@ -138,8 +138,8 @@ def main():
     count = 31 + len(skin['footwork'])
     if count not in (207, 219, 227, 243, 267):
         parser.error('Expected 207, 219, 227, 243 or 267 frames in first skin')
-    if args.style.startswith('Hardjump') and count != 267:
-        parser.error('Hardjump tests require a 267-frame pack')
+    if args.style == 'Jumpstyle2' and count != 267:
+        parser.error('Jumpstyle 2 tests require a 267-frame pack')
     parent = ROOT/'.build/paint'
     parent.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(dir=parent))/'frames'

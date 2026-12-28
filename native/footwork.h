@@ -41,6 +41,7 @@ struct ShuffleClock {
 // intensity. The underlying beat and its timing remain untouched.
 struct JumpIntensity {
   int half = -1;
+  bool soft = false, accent = false, brisk = false;
   bool fastTrack = false;
   int turns = 0, lastSpin = -6, spins = 0, strongHalves = 0;
   Motion motion = Motion::Rest;
@@ -63,6 +64,12 @@ struct JumpIntensity {
         ++spins;
         lastSpin = bar;
       }
+    }
+    // Jumpstyle 2 chooses the whole step on contact, even on a brief dip.
+    if (half < 0 || half / 2 != slot / 2) {
+      brisk = input.bpm >= 120;
+      soft = input.motion == Motion::Rest && !input.drop;
+      accent = input.motion == Motion::Dance || input.drop;
     }
     if (slot != half) {
       strongHalves = input.drop || input.motion == Motion::Dance
@@ -232,6 +239,71 @@ inline Step shuffle(const Beat &music) {
   return {pose, reverse, direction * slide, lift};
 }
 } // namespace Glide
+
+// A foot lands on each count. Keep the contact readable, then recoil and
+// prepare the next step. The profile drawings also bridge into diagonal poses.
+inline Step jumpSecond(const Beat &music, const JumpIntensity &jump) {
+  const double b = std::max(0., music.songBeat);
+  const int beat = int(b), bar = beat / 4, count = beat % 4;
+  const double phase = b - beat;
+  const bool quiet = jump.soft;
+  const bool strong = jump.accent;
+  const double pulse = std::sin(phase * 3.141592653589793);
+  const double lift = (quiet ? .005 : strong ? .027 : .014) * pulse * pulse;
+
+  // Enter and leave the spin through the left profile. A complete rotation
+  // is the only time the back faces the viewer.
+  if (jump.turns && count >= 1) {
+    const double turn = count - 1 + phase;
+    const double duration = jump.fastTrack ? 1.6 : 1.25;
+    if (turn < duration)
+      return {227 + (2 + int(8 * turn / duration)) % 8, false, 0.,
+              .016 * std::sin(turn / duration * 3.141592653589793)};
+    if (count == 2)
+      return {phase < .79 ? 229 : 59, false, 0., 0.};
+    return {phase < .36 ? 243 : phase < .72 ? 246 : 247, false, 0., lift};
+  }
+
+  struct Count {
+    int land, rebound, prepare;
+    int snap = 0; // brief extension, only on a strong pulse
+  };
+  static constexpr Count steps[][4] = {
+      // Four-step, changing support through two compact passes.
+      {{243,245,247}, {249,251,253}, {255,256,258}, {261,263,265}},
+      // Six-step over the bar line, followed by two linking steps.
+      {{244,246,248}, {250,252,254}, {256,257,259}, {260,262,264}},
+      {{266,245,248}, {249,252,253}, {254,255,257}, {258,260,264}},
+      // In/out kicks and a heel tuck.
+      {{243,246,248}, {249,40,59,39}, {60,61,59}, {256,258,265}},
+      // Wheel grab, release through a bent knee, side kick.
+      {{243,245,59}, {219,236,223,220}, {238,223,70,241}, {68,65,59}},
+      // Cross-step and knee key, then return to profile.
+      {{59,65,68}, {67,236,238}, {223,70,68,240}, {65,59,265}},
+      // Reverse heel sweep and low forward tap.
+      {{264,262,260}, {259,257,255}, {256,254,252}, {251,249,247}},
+      // Fold and release, alternating the diagonal and side views.
+      {{243,246,59}, {219,60,61}, {59,40,252,73}, {256,258,265}}};
+  static constexpr int order[] = {0,3,1,2,4,5,0,6,7,0,4,3,6,1,2,5};
+  const int phrase = order[bar % 16];
+  const auto &row = steps[quiet ? (bar % 2 ? 6 : 0) : phrase][count];
+  int frame = row.land;
+  if (quiet || (!jump.brisk && !strong && count % 2 == 0)) {
+    if (phase >= .55) frame = row.prepare;
+  } else if (strong && row.snap && phase < std::min(.22, music.bpm * .085 / 60.)) {
+    frame = row.snap;
+  } else if (jump.brisk && row.land == 243 && phase >= .25 && phase < .50) {
+    frame = 244; // one extra drawing to start the heel curl
+  } else if (phase >= .75) {
+    frame = row.prepare;
+  } else if (phase >= .37) {
+    frame = row.rebound;
+  }
+  // Counter the asymmetric silhouette of a tucked or outstretched leg.
+  const double balance = frame == 219 ? -.036 : frame == 39 ? .045 :
+                         frame == 238 || frame == 241 ? .023 : 0.;
+  return {frame, false, balance, lift};
+}
 
 // Four-beat combinations start and finish facing the audience. Only
 // a committed spin can show the back. Preserve the axis through both laps.

@@ -129,21 +129,24 @@ The profile uses median projected lengths, normalized by canvas size. calibratio
 
 Open review.html and expand Correct a joint. Choose the anatomical joint, click the location on the source, and export corrections. Run the same command with `--edits pose-edits.json` to recompute. The edits file maps zero-based frame indices to normalized crop coordinates, e.g. `{"9":{"ra":[0.65,0.48]}}`. A null coordinate suppresses a detection. Keep the exact same crop, timing and video. Raw detector output remains in raw.json. Keep all profiles, annotations and outputs local.
 
-### Four-count lab
+### Jumpstyle 2.0
 
-Only optional 267-frame packs expose Hardjump Lab. Use --hardjump in the
-character toolkit for sheets 32–34. The last 24 cells play in order, six
-per detected beat. Regular Jumpstyle and the regression style list stay
-independent. The lab repeats continuously during active playback.
+Only 267-frame packs expose Jumpstyle 2.0. Use --hardjump in the
+character toolkit for sheets 32–34. The new style combines selected
+profile frames with older kicks, grabs and turns. Regular Jumpstyle
+and the regression style list stay independent. Replay both styles
+on the same input and compare visible changes at 60 fps. Three
+drawings per beat is the approximate target during sustained dancing.
+Allow brief faster rotations and quieter two-pose steps.
 
 Run these checks on local data. Replace paths and shoe coordinates for each clip.
 
 ```sh
 python3 tools/pose_cycles.py "$POSES/report.json" --cycle 2 --samples 24
 python3 tools/shoe_test.py "$CROPS" 100 5 --points 388 436 431 431
-python3 tools/motion_test.py "$PACK" --styles HardjumpLab --track "$VIDEO" --out .build/lab
+python3 tools/motion_test.py "$PACK" --styles Dab Jumpstyle2 --track "$VIDEO" --out .build/lab
 python3 tools/material_test.py .build/lab/atlas.png --baseline 243 --count 267
-python3 tools/paint_test.py "$PACK" "$VIDEO" --style HardjumpLab --start 35 --seconds 14
+python3 tools/paint_test.py "$PACK" "$VIDEO" --style Jumpstyle2 --start 35 --seconds 14
 python3 tools/pose_preview.py "$VIDEO" "$PAINT_FRAMES" --origin 35 --start 38.44 --seconds 4.8 --crop 960 544 48
 ```
 
