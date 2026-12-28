@@ -240,6 +240,101 @@ inline Step shuffle(const Beat &music) {
 }
 } // namespace Glide
 
+// Each bar enters and exits through the front or a quarter turn. Negative
+// entries change the leading side inside a phrase, through front or back.
+inline Step jumpTricks(const Beat &music, const JumpIntensity &jump) {
+  const double beat = std::max(0., music.songBeat);
+  const int bar = int(beat / 4), count = int(beat) % 4;
+  const double phase = beat - int(beat);
+  const int lead = bar % 20 == 8 ? bar - 1 : bar;
+  const bool mirror = ((lead + lead / 5 + lead / 20) % 2) != 0;
+  const double pulse = std::sin(phase * 3.141592653589793);
+  static constexpr int phrases[][12] = {
+      {267,268,269, 271,270,271, 272,273,-272, -268,-269,-267}, // leg key, side snap
+      {275,276,277, 278,275,282, 279,280,281, 282,298,272}, // wheel grab and release
+      {71,243,245, 247,249,251, 253,255,258, 261,264,275}, // hard four
+      {274,238,236, 223,241,271, 267,-298,-296, -295,-296,272}, // cross to pointe
+      {275,229,284, 285,286,289, 290,-284,-283, -229,-275,267}, // back wheel, switch
+      {296,295,296, 298,279,297, 282,296,267, -296,-295,-267}, // slide and punch
+      {268,279,280, 282,239,279, 298,272,-268, -271,-270,-269}, // knee grab, kick out
+      {71,244,246, 248,250,252, 254,256,257, 259,262,265}, // six-step lead
+      {266,245,248, 249,252,253, 255,258,275, 276,278,267}, // finish and catch
+      {274,68,65, 67,235,238, 223,236,267, 273,272,274}, // old school
+      {275,219,220, 219,59,60, 61,259,262, 264,275,267}, // heel grab to curl
+      {267,296,298, 279,292,294, 295,296,282, 297,268,272}, // tuck and land
+      {228,229,283, 286,290,288, 289,287,284, 229,228,227}, // back kick and unwind
+      {271,269,268, 267,-296,-298, -282,-280,-279, -297,-298,272}, // inside lock
+      {71,59,40, 249,39,59, 60,61,62, 168,170,268}, // in/out kicks
+      {274,268,271, 222,241,223, 68,-271,-269, -268,-272,-273}, // double side
+      {228,275,276, 277,278,282, 279,293,294, 298,267,272}, // grab to flying kick
+      {267,296,295, 298,240,282, 279,280,297, 298,272,273}, // toe dig and pull
+      {271,279,282, 275,291,294, 296,267,-298, -279,-282,-272}, // scissors
+      {168,169,170, 171,221,224, 223,238,236, 68,65,67}}; // diagonal wheel
+  const int slot = bar % 20;
+  // Keep both halves of the six-step together. Rotate the other combinations
+  // through different musical positions on subsequent passes.
+  const int id = slot % 10 == 7 || slot % 10 == 8 ? slot :
+      (slot + (bar / 20 % 2 ? 10 : 0)) % 20;
+  const bool spin = jump.turns && slot != 7 && slot != 8;
+  if (spin) {
+    const double t = count + phase;
+    const int laps = jump.turns;
+    const double duration = laps == 2 ? 2.25 : jump.fastTrack ? 1.6 : 1.25;
+    if (t >= 1 && t < 1 + duration)
+      return {227 + int((t - 1) * 8 * laps / duration) % 8, mirror, 0.,
+              .017 * std::sin((t - 1) * 3.14159265 / duration)};
+    if (t >= 1) {
+      constexpr int landing[] = {227, 268, 269, 272, 267};
+      const int index = int((t - 1 - duration) * (laps == 2 ? 2 : 4) / (3 - duration));
+      return {landing[index], mirror, 0., 0.};
+    }
+    return {phase < .35 ? 267 : phase < .72 ? 268 : 238, mirror, 0., .01*pulse};
+  }
+  const int *row = phrases[id] + 3 * count;
+  int key = phase < .36 ? 0 : phase < .68 ? 1 : 2;
+  if (jump.soft || (!jump.brisk && !jump.accent && count % 2 == 0))
+    key = phase < .55 ? 0 : 2;
+  // Keep the middle view of a pivot even when resting.
+  if (((id == 4 || id == 12) && (count == 0 || count == 3)) ||
+      (id == 10 && count == 3) || (id == 18 && count == 2))
+    key = phase < .36 ? 0 : phase < .68 ? 1 : 2;
+  int pose = std::abs(row[key]);
+  const bool reverse = mirror != (row[key] < 0);
+  if (jump.soft) {
+    if (pose == 291 || pose == 292 || pose == 293) pose = 282;
+    if (pose == 297 || pose == 239 || pose == 281) pose = 279;
+    if (pose == 222 || pose == 235 || pose == 241) pose = 271;
+    if (pose == 277) pose = 275;
+  }
+  // Retract extended kicks early. Keep the approach and landing legible.
+  if (key == 1 && phase >= .57 &&
+      (pose == 270 || pose == 241 || pose == 239 || pose == 39 || pose == 293))
+    pose = std::abs(row[2]);
+  if (jump.brisk && !jump.soft && phase >= .19 && phase < .36) {
+    if (pose == 275 && row[1] == 276) pose = 282;
+    else if (pose == 259 && row[1] == 262) pose = 261;
+    else if (pose == 247) pose = 248;
+    else if (pose == 268 && row[1] == 279) pose = 298;
+    else if (pose == 267 && row[1] == 268) pose = 272;
+    else if (pose == 279 && row[1] == 280) pose = 282;
+    else if (pose == 271 && row[1] == 270) pose = 269;
+    else if (pose == 243) pose = 244;
+    else if (pose == 249) pose = 250;
+    else if (pose == 275 && row[1] == 219) pose = 246;
+    else if (pose == 279 && row[1] == 293) pose = 292;
+  }
+  const bool aerial = pose >= 291 && pose <= 293;
+  const double lift = (jump.soft ? .004 : jump.accent ? .027 : .013) * pulse * pulse;
+  double shift = pose == 219 ? -.036 : pose == 39 ? .045 :
+                 pose == 238 || pose == 241 ? .023 : 0.;
+  if (pose == 272 || pose == 288) shift = -.021;
+  if (pose == 270 || pose == 281) shift = .036;
+  if (pose == 283 || pose == 291) shift = .021;
+  if (id == 5 || id == 17)
+    shift += .025 * std::sin((count + key / 3.) * 1.57079633);
+  return {pose, reverse, mirror ? -shift : shift, lift + (aerial ? .065 * pulse : 0.)};
+}
+
 // A foot lands on each count. Keep the contact readable, then recoil and
 // prepare the next step. The profile drawings also bridge into diagonal poses.
 inline Step jumpSecond(const Beat &music, const JumpIntensity &jump) {

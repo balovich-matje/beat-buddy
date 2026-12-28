@@ -1415,7 +1415,8 @@ int main(int argc, char **argv) {
           previous = frame;
         }
         if (changes < 170 || changes > 230 || seen.size() < 38 ||
-            !seen.contains(243) || !seen.contains(219) || !seen.contains(231))
+            !seen.contains(243) || !seen.contains(231) ||
+            (cast[i].frames.size() == 299 && seen.size() < 60))
           return 97;
       }
       const int styles = cast[i].hardjump() ? 12 : cast[i].metal() ? 11 : cast[i].dashWave() ? 10 : cast[i].bonusSteps() ? 9 : cast[i].industrialSteps ? 7

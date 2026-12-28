@@ -43,12 +43,15 @@ class CharacterTest(unittest.TestCase):
     def test_spins(self):
         self.round_trip(False, spins=True)
 
+    def test_tricks(self):
+        self.round_trip(False, tricks=True)
+
     def test_hardjump(self):
         self.round_trip(False, hardjump=True)
 
-    def round_trip(self, turns, dash=False, metal=False, glide=False, wheels=False, spins=False, hardjump=False):
-        files = kit.TEST_FILES if hardjump else kit.SPIN_FILES if spins else kit.WHEEL_FILES if wheels else kit.GLIDE_FILES if glide else kit.METAL_FILES if metal else kit.DASH_FILES if dash else kit.TURN_FILES if turns else kit.FILES
-        last = 34 if hardjump else 31 if spins else 29 if wheels else 28 if glide else 26 if metal else 25 if dash else 22 if turns else 20
+    def round_trip(self, turns, dash=False, metal=False, glide=False, wheels=False, spins=False, hardjump=False, tricks=False):
+        files = kit.TEST_FILES if tricks else kit.TEST_FILES[:267] if hardjump else kit.SPIN_FILES if spins else kit.WHEEL_FILES if wheels else kit.GLIDE_FILES if glide else kit.METAL_FILES if metal else kit.DASH_FILES if dash else kit.TURN_FILES if turns else kit.FILES
+        last = 38 if tricks else 34 if hardjump else 31 if spins else 29 if wheels else 28 if glide else 26 if metal else 25 if dash else 22 if turns else 20
         with tempfile.TemporaryDirectory() as tmp, patch.object(kit, "ROOT", Path(tmp)):
             (kit.ROOT / "Characters").mkdir()
             work = kit.ROOT / ".build/art/test"
@@ -56,7 +59,9 @@ class CharacterTest(unittest.TestCase):
 
             def run(action, value="Test"):
                 args = ["character.py", action, "test", str(value)]
-                if hardjump and action != "extract":
+                if tricks and action != "extract":
+                    args.append("--tricks")
+                elif hardjump and action != "extract":
                     args.append("--hardjump")
                 elif spins and action != "extract":
                     args.append("--spins")
@@ -75,7 +80,7 @@ class CharacterTest(unittest.TestCase):
 
             run("prepare")
             index = json.loads((work / "frames.json").read_text())
-            self.assertEqual(len(index), 267 if hardjump else 243 if spins else 227 if wheels else 219 if glide else 207 if metal else 199 if dash else 175 if turns else 159)
+            self.assertEqual(len(index), 299 if tricks else 267 if hardjump else 243 if spins else 227 if wheels else 219 if glide else 207 if metal else 199 if dash else 175 if turns else 159)
             self.assertEqual([entry["file"] for entry in index], files)
             self.assertEqual([index[i]["sheet"] for i in (31, 63, 79, 95, 103, 111, 127, 143, 151)],
                              [5, 9, 11, 13, 14, 15, 17, 19, 20])

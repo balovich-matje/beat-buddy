@@ -20,7 +20,7 @@ struct Skin {
   bool glide() const { return frames.size() >= 219; }
   bool wheels() const { return frames.size() >= 227; }
   bool spins() const { return frames.size() >= 243; }
-  bool hardjump() const { return frames.size() == 267; }
+  bool hardjump() const { return frames.size() >= 267; }
   QString coverage() const {
     QStringList missing;
     if (!hasFootwork) missing << uiText("Shuffle and Jumpstyle footwork");
@@ -36,6 +36,7 @@ struct Skin {
     if (!glide()) missing << uiText("Shuffle glide");
     if (!wheels()) missing << uiText("Jumpstyle wheels");
     if (!spins()) missing << uiText("Jumpstyle spins");
+    if (frames.size() == 299) return QString(uiText("%1 of 299 frames")).arg(frames.size());
     if (hardjump()) return QString(uiText("%1 of 267 frames")).arg(frames.size());
     return QString(uiText("%1 of 243 frames")).arg(frames.size()) +
            (missing.isEmpty() ? QString() : "\n" + uiText("Missing ") + missing.join(", "));
@@ -110,7 +111,7 @@ bool loadPack(QString dir, bool materials = true) {
       auto extra = value["footwork"].toArray();
       if (extra.size() != 32 && extra.size() != 48 && extra.size() != 64 &&
           extra.size() != 80 && extra.size() != 96 && extra.size() != 112 && extra.size() != 128 && extra.size() != 144 &&
-          extra.size() != 168 && extra.size() != 176 && extra.size() != 188 && extra.size() != 196 && extra.size() != 212 && extra.size() != 236)
+          extra.size() != 168 && extra.size() != 176 && extra.size() != 188 && extra.size() != 196 && extra.size() != 212 && extra.size() != 236 && extra.size() != 268)
         return false;
       for (auto path : extra)
         if (!load(path.toString()))

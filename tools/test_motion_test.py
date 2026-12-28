@@ -23,6 +23,15 @@ class MotionTests(unittest.TestCase):
         self.trace[:, 7] = 1
         self.atlas = np.array([[0., 20, 0, 60, 100, 100, 0]])
 
+    def test_direction_holds(self):
+        self.trace[50:,2] = 1
+        metrics = analyze(self.trace,self.atlas,{'0': -90},60)[0]['coverage']
+        self.assertEqual(metrics['dominant_share'], .5)
+        self.assertEqual(metrics['longest_ms'],800)
+        self.assertEqual(metrics['poses'],1)
+        back = analyze(self.trace,self.atlas,{'0':180},60)[0]['coverage']
+        self.assertEqual(back['longest_ms'],1600)
+
     def events(self, angle=90):
         report, _ = analyze(self.trace, self.atlas, {'0': angle}, 60)
         return report['events']

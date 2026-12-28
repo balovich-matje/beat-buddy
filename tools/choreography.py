@@ -88,7 +88,8 @@ DASH_SHEETS = [
 ]
 
 
-def plan(turns=False, dash=False, metal=False, glide=False, wheels=False, spins=False, hardjump=False):
+def plan(turns=False, dash=False, metal=False, glide=False, wheels=False, spins=False, hardjump=False, tricks=False):
+    hardjump = hardjump or tricks
     spins = spins or hardjump
     wheels = wheels or spins
     glide = glide or wheels
@@ -125,6 +126,16 @@ def plan(turns=False, dash=False, metal=False, glide=False, wheels=False, spins=
             ("Hardjump left A", "trail | lift | curl | tuck", "pass | knee | lower | tap"),
             ("Hardjump left B", "split | close | pass | lift", "knee | toe tap | recoil | close"),
             ("Hardjump left C", "pass | lift | curl | hook", "lower | trail | close | switch")])
+    if tricks:
+        sheets.extend([
+            ("Front leg keys", "ankle cross | knee across | leg key | side kick",
+             "side chamber | toe in | cross hop | open landing"),
+            ("Diagonal left wheel grabs", "heel sweep | catch boot | grab punch | release",
+             "knee lift | catch knee | kick | fold"),
+            ("Rear wheel", "rear left knee | rear left curl | rear left kick | cross behind",
+             "back hop | back kick | back cross | back knee"),
+            ("Diagonal left tricks", "scissor | tuck jump | flying kick | land",
+             "pointe | cross slide | knee punch | ankle flick")])
     for number, (title, top, bottom) in enumerate(sheets, 1):
         cells = top.split(" | ") + bottom.split(" | ")
         if len(cells) != 8:

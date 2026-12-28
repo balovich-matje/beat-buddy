@@ -136,10 +136,10 @@ def main():
     pack = args.pack.resolve()
     skin = json.loads((pack/'pack.json').read_text())['skins'][0]
     count = 31 + len(skin['footwork'])
-    if count not in (207, 219, 227, 243, 267):
-        parser.error('Expected 207, 219, 227, 243 or 267 frames in first skin')
-    if args.style == 'Jumpstyle2' and count != 267:
-        parser.error('Jumpstyle 2 tests require a 267-frame pack')
+    if count not in (207, 219, 227, 243, 267, 299):
+        parser.error('Expected 207, 219, 227, 243, 267 or 299 frames in first skin')
+    if args.style == 'Jumpstyle2' and count < 267:
+        parser.error('Jumpstyle 2 tests require at least a 267-frame pack')
     parent = ROOT/'.build/paint'
     parent.mkdir(parents=True, exist_ok=True)
     folder = Path(tempfile.mkdtemp(dir=parent))/'frames'

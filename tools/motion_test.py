@@ -105,10 +105,22 @@ def analyze(trace, atlas, facing, fps, toes=None):
     seen = np.unique(runs[np.searchsorted(trace[:, 0], t, side='right') - 1])
     skipped = np.count_nonzero(raw_keys & (trace[:, 7] > 0) & ~np.isin(runs, seen) &
                                (trace[:, 0] < t[-1]))
+    # Count occupied display time, including holds. Collapse both back views.
+    known = active & np.isfinite(yaw)
+    directions = yaw % 360
+    boundaries = np.r_[0, np.flatnonzero((np.diff(directions) != 0) |
+                                         ~known[1:] | ~known[:-1]) + 1, len(t)]
+    runs_ms = np.diff(boundaries)[known[boundaries[:-1]]] * 1000 / fps
+    angles, samples = np.unique(directions[known], return_counts=True)
+    coverage = dict(poses=int(len(np.unique(ids[active]))),
+                    unknown=int(sum(active & ~known)),
+                    angle_ms={str(int(k)): round(int(n)*1000/fps) for k,n in zip(angles,samples)},
+                    longest_ms=round(float(max(runs_ms, default=0))),
+                    dominant_share=round(float(max(samples, default=0))/max(1,int(sum(known))),4))
     sample[:, 0] = t.round()
     return dict(frames=len(t), changes=int(sum(valid & change)), skipped=int(skipped),
                 annotated=int(sum(valid & change & np.isfinite(turn))),
-                events=events), sample
+                coverage=coverage, events=events), sample
 
 
 def beat_audit(frames, style, label):
@@ -188,7 +200,7 @@ def main():
     env = dict(os.environ, QT_QPA_PLATFORM='offscreen')
     subprocess.run([exe, '--atlas', args.pack, out/'atlas.png'], check=True, env=env)
     with Image.open(out/'atlas.png') as image:
-        count = {13: 207, 14: 219, 15: 227, 16: 243, 17: 267}[image.height // 320]
+        count = {13: 207, 14: 219, 15: 227, 16: 243, 17: 267, 19: 299}[image.height // 320]
         env["BEATBUDDY_FRAMES"] = str(count)
         atlas = np.array([landmarks(image.crop((x, y, x+320, y+320)))
                           for i in range(count) for x, y in [(i%16*320, i//16*320)]])
@@ -210,8 +222,8 @@ def main():
             cases = {'live': [pcm, '0', '768', '0.5']}
         for case, params in cases.items():
             for style in args.styles:
-                if style == 'Jumpstyle2' and count != 267:
-                    parser.error('Jumpstyle 2 tests require a 267-frame pack')
+                if style == 'Jumpstyle2' and count < 267:
+                    parser.error('Jumpstyle 2 tests require at least a 267-frame pack')
                 index = (STYLES + ["Jumpstyle2"]).index(style)
                 data = subprocess.check_output([exe, '--motion', str(index), *params], env=env)
                 trace = np.loadtxt(io.BytesIO(data), ndmin=2)

@@ -4,7 +4,7 @@
 
 inline Step danceStep(const Skin &skin, const Beat &music, int dance, const JumpIntensity &jump = {}) {
   if (dance == 11 && skin.hardjump())
-    return jumpSecond(music, jump);
+    return skin.frames.size() == 299 ? jumpTricks(music, jump) : jumpSecond(music, jump);
   if (dance == 2 && skin.spins())
     return jumpCombo(music, jump.turns, jump.fastTrack);
   if (dance == 2 && skin.wheels())

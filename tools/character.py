@@ -15,7 +15,7 @@ from choreography import plan
 ROOT = Path(__file__).resolve().parents[1]
 POSES = json.loads((ROOT / "Template/pack.json").read_text(encoding="utf8"))["poses"]
 BASE = [f"pose{i}.png" for i in range(28)] + ["poseDab.png", "poseEase.png", "poseCenter.png"]
-STEPS = [f"step{i}.png" for i in range(236)]
+STEPS = [f"step{i}.png" for i in range(268)]
 FILES = BASE + STEPS[:128]
 TURN_FILES = BASE + STEPS[:144]
 DASH_FILES = BASE + STEPS[:168]
@@ -24,7 +24,7 @@ GLIDE_FILES = BASE + STEPS[:188]
 WHEEL_FILES = BASE + STEPS[:196]
 SPIN_FILES = BASE + STEPS[:212]
 TEST_FILES = BASE + STEPS
-COUNTS = (31, 63, 79, 95, 111, 127, 143, 159, 175, 199, 207, 219, 227, 243, 267)
+COUNTS = (31, 63, 79, 95, 111, 127, 143, 159, 175, 199, 207, 219, 227, 243, 267, 299)
 LIMIT = 160 * 1024 * 1024
 
 
@@ -34,9 +34,9 @@ def validate_name(name):
         raise ValueError("Use a nonblank display name up to 256 UTF-8 bytes without control characters.")
 
 
-def prepare(work, name, design, turns=False, dash=False, metal=False, glide=False, wheels=False, spins=False, hardjump=False):
+def prepare(work, name, design, turns=False, dash=False, metal=False, glide=False, wheels=False, spins=False, hardjump=False, tricks=False):
     index = []
-    for n, title, cells in plan(turns, dash, metal, glide, wheels, spins, hardjump):
+    for n, title, cells in plan(turns, dash, metal, glide, wheels, spins, hardjump, tricks):
         first = " | ".join(cells[:4])
         second = " | ".join(cells[4:])
         if len(cells) == 4:
@@ -74,7 +74,7 @@ def sheets(work, count, pixel_art=False):
     # Avoid softening the drawn pixel clusters during atlas conversion.
     filter_mode = Image.Resampling.NEAREST if pixel_art else Image.Resampling.LANCZOS
     cells = []
-    for n, title, poses in plan(count >= 175, count >= 199, count >= 207, count >= 219, count >= 227, count >= 243, count == 267):
+    for n, title, poses in plan(count >= 175, count >= 199, count >= 207, count >= 219, count >= 227, count >= 243, count >= 267, count == 299):
         if len(cells) == count:
             break
         path = work / f"{n}.png"
@@ -102,7 +102,7 @@ def render_cells(cells, filter_mode, start=0):
     # The two glide sheets depict the same upright stance. Register each
     # to the standing height, preserving relative knee bends within a sheet.
     glide_scale = {}
-    for first, last in ((207, 211), (211, 219), (219, 227), (227, 235), (235, 243), (243, 267)):
+    for first, last in ((207, 211), (211, 219), (219, 227), (227, 235), (235, 243), (243, 267), (267, 275), (275, 283), (283, 291), (291, 299)):
         if start <= first and start + len(cells) >= last:
             group = cells[first-start:last-start]
             target = 410 / median_high(c.height / size for c, size in group)
@@ -239,7 +239,7 @@ def extract(path, work):
     dest = work / "reference"
     dest.mkdir()
     offset = 0
-    for n, _, poses in plan(len(frames) >= 175, len(frames) >= 199, len(frames) >= 207, len(frames) >= 219, len(frames) >= 227, len(frames) >= 243, len(frames) == 267):
+    for n, _, poses in plan(len(frames) >= 175, len(frames) >= 199, len(frames) >= 207, len(frames) >= 219, len(frames) >= 227, len(frames) >= 243, len(frames) >= 267, len(frames) == 299):
         if offset == len(frames):
             break
         sheet = Image.new("RGBA", (2048, 1024))
@@ -274,6 +274,7 @@ def main():
     parser.add_argument("slug")
     parser.add_argument("value", help="display name, or local .bbpack path for extract")
     parser.add_argument("--design", default="", help="character description for every prompt")
+    parser.add_argument("--tricks", action="store_true", help="include full Jumpstyle 2.0 sheets")
     parser.add_argument("--hardjump", action="store_true", help="include experimental Hardjump sheets")
     parser.add_argument("--spins", action="store_true", help="include Jumpstyle spins and tricks")
     parser.add_argument("--wheels", action="store_true", help="include Jumpstyle wheel sheet 29")
@@ -290,9 +291,9 @@ def main():
         parser.error("--pixel-art applies only to build")
     if args.v09 and (args.action not in ("build", "check", "export") or args.legacy):
         parser.error("--v09 requires build, check or export without --legacy")
-    if (args.turns or args.dash or args.metal or args.glide or args.wheels or args.spins or args.hardjump) and (args.v09 or args.legacy or args.action == "extract"):
-        parser.error("--turns, --dash, --metal, --glide, --wheels , --spins or --hardjump needs a full pack and is automatic for extract")
-    count = 143 if args.v09 else 267 if args.hardjump else 243 if args.spins else 227 if args.wheels else 219 if args.glide else 207 if args.metal else 199 if args.dash else 175 if args.turns else len(FILES)
+    if (args.turns or args.dash or args.metal or args.glide or args.wheels or args.spins or args.hardjump or args.tricks) and (args.v09 or args.legacy or args.action == "extract"):
+        parser.error("--turns, --dash, --metal, --glide, --wheels , --spins , --hardjump or --tricks needs a full pack and is automatic for extract")
+    count = 143 if args.v09 else 299 if args.tricks else 267 if args.hardjump else 243 if args.spins else 227 if args.wheels else 219 if args.glide else 207 if args.metal else 199 if args.dash else 175 if args.turns else len(FILES)
     if args.legacy and args.action != "check":
         parser.error("--legacy is only available for check")
     slug, name = args.slug, args.value
@@ -305,7 +306,7 @@ def main():
         return extract(Path(name), work)
     validate_name(name)
     if args.action == "prepare":
-        return prepare(work, name, args.design, args.turns, args.dash, args.metal, args.glide, args.wheels, args.spins, args.hardjump)
+        return prepare(work, name, args.design, args.turns, args.dash, args.metal, args.glide, args.wheels, args.spins, args.hardjump, args.tricks)
     if args.action == "build":
         if folder.exists():
             parser.error("Pack exists. Use a fresh slug or back it up before rebuilding.")

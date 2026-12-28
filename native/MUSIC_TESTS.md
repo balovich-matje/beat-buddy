@@ -131,9 +131,10 @@ Open review.html and expand Correct a joint. Choose the anatomical joint, click 
 
 ### Jumpstyle 2.0
 
-Only 267-frame packs expose Jumpstyle 2.0. Use --hardjump in the
-character toolkit for sheets 32–34. The new style combines selected
-profile frames with older kicks, grabs and turns. Regular Jumpstyle
+The 299-frame layout uses --tricks in the character toolkit for sheets
+32–38. It adds leg keys, catches, rear views and airborne moves to
+Jumpstyle 2.0. The older 267-frame --hardjump layout retains its basic
+routine. Both use the same style index. Regular Jumpstyle
 and the regression style list stay independent. Replay both styles
 on the same input and compare visible changes at 60 fps. Three
 drawings per beat is the approximate target during sustained dancing.
@@ -144,8 +145,8 @@ Run these checks on local data. Replace paths and shoe coordinates for each clip
 ```sh
 python3 tools/pose_cycles.py "$POSES/report.json" --cycle 2 --samples 24
 python3 tools/shoe_test.py "$CROPS" 100 5 --points 388 436 431 431
-python3 tools/motion_test.py "$PACK" --styles Dab Jumpstyle2 --track "$VIDEO" --out .build/lab
-python3 tools/material_test.py .build/lab/atlas.png --baseline 243 --count 267
+python3 tools/motion_test.py "$PACK" --styles Dab Jumpstyle2 --facing "$FACING" --track "$VIDEO" --out .build/lab
+python3 tools/material_test.py .build/lab/atlas.png --baseline 267 --count 299
 python3 tools/paint_test.py "$PACK" "$VIDEO" --style Jumpstyle2 --start 35 --seconds 14
 python3 tools/pose_preview.py "$VIDEO" "$PAINT_FRAMES" --origin 35 --start 38.44 --seconds 4.8 --crop 960 544 48
 ```
@@ -158,3 +159,10 @@ motion. Stop at occlusions. Material flags use the first baseline poses
 of a dark bob and light suit. Occlusion and lighting can trigger review.
 The silent comparison uses finished Qt paints at 50 fps. Set origin to
 the start used in paint_test. Verify cold starts separately from full tracks.
+
+In report.json, coverage counts active poses and time per annotated angle.
+Use a JSON map from frame number to degrees with front at 0 and left
+profile at -90. Check unknown samples before interpreting dominant_share
+or longest_ms. Unlabelled poses break a run. Mirrored back views count as
+the same direction. A tucked airborne pose may flag a height change.
+Check the actual landing in the silent preview before changing scale.
