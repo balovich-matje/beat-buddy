@@ -128,3 +128,30 @@ python3 tools/pose_test.py clip.mp4 --start 38.44 --seconds 4.8 --bpm 150 --crop
 The profile uses median projected lengths, normalized by canvas size. calibration.json records per-sprite estimates and signed holdout differences in percent. The guide preserves forearm, upper arm, thigh and shin lengths. Hip and shoulder widths contract in profile views. A single vertical offset registers median near-floor contacts to the profile ankle line without flattening jumps. The head oval is schematic. Contact error is signed in canvas fractions, positive downward. It measures ankle registration, not toe slip. Wrist and ankle changes over 18 projected limb lengths per second are review candidates, not proof of tracking error.
 
 Open review.html and expand Correct a joint. Choose the anatomical joint, click the location on the source, and export corrections. Run the same command with `--edits pose-edits.json` to recompute. The edits file maps zero-based frame indices to normalized crop coordinates, e.g. `{"9":{"ra":[0.65,0.48]}}`. A null coordinate suppresses a detection. Keep the exact same crop, timing and video. Raw detector output remains in raw.json. Keep all profiles, annotations and outputs local.
+
+### Four-count lab
+
+Only optional 267-frame packs expose Hardjump Lab. Use --hardjump in the
+character toolkit for sheets 32–34. The last 24 cells play in order, six
+per detected beat. Regular Jumpstyle and the regression style list stay
+independent. The lab repeats continuously during active playback.
+
+Run these checks on local data. Replace paths and shoe coordinates for each clip.
+
+```sh
+python3 tools/pose_cycles.py "$POSES/report.json" --cycle 2 --samples 24
+python3 tools/shoe_test.py "$CROPS" 100 5 --points 388 436 431 431
+python3 tools/motion_test.py "$PACK" --styles HardjumpLab --track "$VIDEO" --out .build/lab
+python3 tools/material_test.py .build/lab/atlas.png --baseline 243 --count 267
+python3 tools/paint_test.py "$PACK" "$VIDEO" --style HardjumpLab --start 35 --seconds 14
+python3 tools/pose_preview.py "$VIDEO" "$PAINT_FRAMES" --origin 35 --start 38.44 --seconds 4.8 --crop 960 544 48
+```
+
+Use repeats of the same step and facing. Raw aligned rows record donor indices.
+Selected rows use cyclic arm smoothing. Inspect travel at the loop boundary
+and every missing joint. The optional OpenCV tracker expects sorted,
+zero-padded crops and measures screen drift in pixels, including camera
+motion. Stop at occlusions. Material flags use the first baseline poses
+of a dark bob and light suit. Occlusion and lighting can trigger review.
+The silent comparison uses finished Qt paints at 50 fps. Set origin to
+the start used in paint_test. Verify cold starts separately from full tracks.

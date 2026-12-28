@@ -17,7 +17,7 @@ struct Replay {
   HeadbangClock head;
   Replay() {
     const int count = qEnvironmentVariableIntValue("BEATBUDDY_FRAMES");
-    skin.frames.resize(motionStyle >= 0 && (count == 219 || count == 227 || count == 243) ? count : 207);
+    skin.frames.resize(motionStyle >= 0 && (count == 219 || count == 227 || count == 243 || count == 267) ? count : 207);
     skin.hasFootwork = skin.extendedSteps = skin.shuffleSteps = skin.armSteps =
         skin.industrialSteps = true;
   }
@@ -139,7 +139,7 @@ int main(int argc, char **argv) {
   if (args.size() >= 4 && args[1] == "--motion") {
     bool ok;
     motionStyle = args[2].toInt(&ok);
-    if (!ok || motionStyle < 0 || motionStyle >= 11)
+    if (!ok || motionStyle < 0 || motionStyle >= 12)
       return 2;
     args.remove(1, 2);
     if (args.size() == 3 && args[1] == "--grid") {

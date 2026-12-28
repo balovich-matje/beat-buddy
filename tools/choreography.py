@@ -88,7 +88,8 @@ DASH_SHEETS = [
 ]
 
 
-def plan(turns=False, dash=False, metal=False, glide=False, wheels=False, spins=False):
+def plan(turns=False, dash=False, metal=False, glide=False, wheels=False, spins=False, hardjump=False):
+    spins = spins or hardjump
     wheels = wheels or spins
     glide = glide or wheels
     metal = metal or glide
@@ -119,6 +120,11 @@ def plan(turns=False, dash=False, metal=False, glide=False, wheels=False, spins=
             ("Jumpstyle combinations",
              "heel dig | airborne cross | low side lunge | high knee fists up",
              "diagonal left high kick | diagonal left toe point | front low side kick | scissor jump")])
+    if hardjump:
+        sheets.extend([
+            ("Hardjump left A", "trail | lift | curl | tuck", "pass | knee | lower | tap"),
+            ("Hardjump left B", "split | close | pass | lift", "knee | toe tap | recoil | close"),
+            ("Hardjump left C", "pass | lift | curl | hook", "lower | trail | close | switch")])
     for number, (title, top, bottom) in enumerate(sheets, 1):
         cells = top.split(" | ") + bottom.split(" | ")
         if len(cells) != 8:

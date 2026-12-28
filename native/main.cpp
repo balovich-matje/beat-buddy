@@ -115,7 +115,7 @@ struct Overlay : QWidget {
     const auto &s = cast[skin];
     if ((style == 5 && !s.armSteps) || (style == 6 && !s.industrialSteps) ||
         (style >= 7 && !s.bonusSteps()) || (style == 9 && !s.dashWave()) ||
-        (style == 10 && !s.metal()))
+        (style == 10 && !s.metal()) || (style >= 11 && !s.hardjump()))
       return 3;
     return style;
   }
@@ -384,6 +384,8 @@ struct Studio : QWidget {
       names << "Dash Wave";
     if (skin.metal())
       names << "Metal";
+    if (skin.hardjump())
+      names << "Hardjump Lab";
     return names;
   }
   QLabel status;
@@ -1262,7 +1264,7 @@ int main(int argc, char **argv) {
     PaintAudit session;
     bool valid = false;
     const int style = args.value(5).toInt(&valid);
-    if (args.size() != 6 || !valid || style < 0 || style >= 11 ||
+    if (args.size() != 6 || !valid || style < 0 || style >= 12 ||
         !loadPack(args[2]) || !cast.first().metal() ||
         !session.prepare(args[3], args[4]))
       return 80;
@@ -1396,7 +1398,15 @@ int main(int argc, char **argv) {
       ui.selectSkin(cast[i].name);
       if (ui.danceNames().at(2) != "Jumpstyle")
         return 11;
-      const int styles = cast[i].metal() ? 11 : cast[i].dashWave() ? 10 : cast[i].bonusSteps() ? 9 : cast[i].industrialSteps ? 7
+      if (cast[i].hardjump()) {
+        for (int tick = 0; tick < 48; ++tick) {
+          Beat clock{};
+          clock.songBeat = (tick + .01) / 6.;
+          if (danceStep(cast[i], clock, 11).frame != 243 + tick % 24)
+            return 96;
+        }
+      }
+      const int styles = cast[i].hardjump() ? 12 : cast[i].metal() ? 11 : cast[i].dashWave() ? 10 : cast[i].bonusSteps() ? 9 : cast[i].industrialSteps ? 7
                           : cast[i].armSteps ? 6 : 4;
       if (cast[i].bonusSteps() && ui.danceNames().size() != styles)
         return 44;
