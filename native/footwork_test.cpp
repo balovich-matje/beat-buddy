@@ -68,6 +68,22 @@ int main() {
     }
   }
 
+  // Newer packs can combine chest pops with the full planted upper-body set.
+  std::set<int> vocabulary;
+  Beat groove;
+  groove.motion = Motion::Dance;
+  for (int half = 0; half < 64; ++half) {
+    groove.songBeat = half * .5;
+    const auto step = plantedGroove(groove);
+    vocabulary.insert(step.frame);
+    groove.songBeat += 32;
+    const auto mirror = plantedGroove(groove);
+    if (step.frame != mirror.frame || step.reverse == mirror.reverse ||
+        step.slide != 0 || (step.frame < 175 && (step.frame < 47 || step.frame > 54)) ||
+        step.frame > 198) return 10;
+  }
+  if (vocabulary.size() != 32) return 11;
+
   // Distinct four-beat combinations, repeated on the opposite lead.
   Beat beat;
   beat.motion = Motion::Dance;

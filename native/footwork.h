@@ -559,6 +559,34 @@ inline Step jumpWheels(const Beat &music) {
   return {pose, reverse, 0., lift * std::sin(phase * 3.14159265)};
 }
 
+// Groove stays planted. Connect the folded arms, hip and shoulder poses
+// through their matching neutral stance, changing lead every 32 beats.
+inline Step plantedGroove(const Beat &music) {
+  const double b = std::max(0., music.songBeat);
+  const int beat = int(b);
+  const bool quiet = !music.drop &&
+      (music.motion == Motion::Rest || music.motion == Motion::Sway);
+  if (quiet) {
+    constexpr int sway[] = {47,184,185,186,47,188,189,190};
+    return {sway[beat % 8], false, 0., 0.};
+  }
+  constexpr int phrases[][8] = {
+    {47,48,49,51,49,48,49,50},           // pop into folded arms
+    {175,176,177,178,179,180,181,182},   // shoulder roll
+    {50,51,52,51,49,51,48,47},
+    {183,184,185,186,187,188,189,190},   // side-to-side transfer
+    {47,48,49,51,196,195,196,191},
+    {191,192,193,194,198,194,193,191},
+    {51,52,53,54,197,54,196,51},
+    {49,48,49,50,51,49,48,47}
+  };
+  constexpr int accent[] = {51,52,53,197,53,54,196,51};
+  const int bar = (beat / 4) % 8;
+  const auto &row = music.drop && (bar == 2 || bar == 6) ? accent : phrases[bar];
+  const double lift = (music.drop ? .016 : .009) * std::sin((b-beat)*3.14159265);
+  return {row[int(2*b) % 8], (beat / 32) % 2 != 0, 0., lift};
+}
+
 // Sheet rows: running man, heel/toe, jumpstyle, turn. Negative cues mirror
 // a pose using -(index + 1), so even pose zero can face either way.
 inline Step footwork(const Beat &music, int dance, bool extended,

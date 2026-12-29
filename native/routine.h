@@ -11,6 +11,8 @@ inline Step danceStep(const Skin &skin, const Beat &music, int dance, const Jump
     return jumpWheels(music);
   if (dance == 1 && skin.glide())
     return Glide::shuffle(music);
+  if (dance == 3 && skin.dashWave())
+    return plantedGroove(music);
   if (dance == 10 && skin.metal())
     return metalDance(music);
   if (dance == 0 && skin.industrialFootwork())
