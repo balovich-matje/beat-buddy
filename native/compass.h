@@ -29,7 +29,7 @@ class Compass final : public QWidget {
       double base = (metrics.ascent()-metrics.descent())*.5;
       p.drawText(QPointF(-w*.5, base), text());
       if (hasFocus() && window()->testAttribute(Qt::WA_KeyboardFocusChange)) {
-        p.setPen(QPen(palette().highlight().color(), 2));
+        p.setPen(QPen(palette().windowText().color(), 2));
         p.drawLine(QPointF(-9, base+5), QPointF(9, base+5));
       }
     }
@@ -42,7 +42,6 @@ class Compass final : public QWidget {
   QElapsedTimer wheelTimer;
 
   void arrange() {
-    update();
     const double step = width() / 3.;
     for (int i = 0; i < 4; ++i) {
       auto *button = buttons[i];
@@ -56,55 +55,6 @@ class Compass final : public QWidget {
       button->setVisible(button->distance < 1.55);
       button->update();
     }
-  }
-  // Fixed glass and centre index over a moving scale, like a marine compass.
-  void paintEvent(QPaintEvent *) override {
-    QPainter p(this);
-    p.setRenderHint(QPainter::Antialiasing);
-    const bool dark = palette().window().color().lightnessF() < .5;
-    QRectF lens = QRectF(rect()).adjusted(1, 1, -1, -1);
-    QPainterPath rim;
-    rim.addRoundedRect(lens, 23, 23);
-    QLinearGradient glass(0, 0, 0, height());
-    glass.setColorAt(0, dark ? QColor("#505861") : QColor("#fdfefe"));
-    glass.setColorAt(.46, dark ? QColor("#30363e") : QColor("#eef3fa"));
-    glass.setColorAt(1, dark ? QColor("#191d24") : QColor("#d7e0ed"));
-    p.fillPath(rim, glass);
-    p.setClipPath(rim);
-    QRadialGradient glow(width()*.5, height()*1.35, width()*.38);
-    glow.setColorAt(0, QColor(84,178,255,52));
-    glow.setColorAt(1, Qt::transparent);
-    p.fillRect(rect(), glow);
-    const double mid = width()*.5;
-    const double unit = width()/36.;
-    for (int i = -19; i <= 19; ++i) {
-      const double x = mid + (i - std::remainder(position*12, 1.))*unit;
-      double u = (x-mid)/mid;
-      const double base = height()-4-6*u*u;
-      QColor tick = palette().windowText().color();
-      tick.setAlphaF(.29*std::max(0., 1-u*u));
-      p.setPen(QPen(tick, 1));
-      p.drawLine(QPointF(x, base), QPointF(x, base-((i+qRound(position*12))%3 ? 3 : 6)));
-    }
-    p.setPen(Qt::NoPen);
-    p.setBrush(dark ? QColor("#88d5ff") : QColor("#1273ad"));
-    p.drawPolygon(QPolygonF{{mid-3,4},{mid+3,4},{mid,9}});
-    p.setPen(QPen(p.brush(),2));
-    p.drawLine(QPointF(mid,height()-11), QPointF(mid,height()-3));
-    QPainterPath shine;
-    shine.moveTo(0,0);
-    shine.lineTo(width(),0);
-    shine.lineTo(width(),height()*.24);
-    shine.quadTo(mid,height()*.62,0,height()*.24);
-    p.fillPath(shine, QColor(255,255,255,dark ? 14 : 70));
-    p.setClipping(false);
-    QLinearGradient bevel(0,0,0,height());
-    bevel.setColorAt(0, QColor(255,255,255,160));
-    bevel.setColorAt(.7, QColor(109,131,159,72));
-    bevel.setColorAt(1, QColor(0,0,0,72));
-    p.setBrush(Qt::NoBrush);
-    p.setPen(QPen(bevel,1));
-    p.drawPath(rim);
   }
   void resizeEvent(QResizeEvent *) override { arrange(); }
   void wheelEvent(QWheelEvent *event) override {
@@ -123,7 +73,7 @@ class Compass final : public QWidget {
 public:
   std::function<void(int)> changed;
   Compass() {
-    setFixedHeight(58);
+    setFixedHeight(50);
     for (int i = 0; i < 4; ++i) {
       auto *b = buttons[i] = new Label(this);
       b->setCheckable(true);
