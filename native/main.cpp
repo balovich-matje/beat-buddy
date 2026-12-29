@@ -161,6 +161,7 @@ struct Overlay : QWidget {
     else if (now - dwell >= 2 && !hint.isVisible())
       hint.showAt(geometry(), screen()->availableGeometry());
   }
+  QPointer<QWidget> guide;
   int id, skin = 0;
   bool mirror = false, hover = false, drag = false;
   double flash = 0, nap = 0;
@@ -269,7 +270,7 @@ struct Overlay : QWidget {
   std::unique_ptr<CaptureWindow> capture;
   void tick() {
     bool visible = !setting("hidden") && (rhythm.active || setting("idle") ||
-                                          flash > seconds() || drag);
+                                          flash > seconds() || drag || (guide && guide->isVisible()));
     // Cocoa can repaint synchronously while hiding. Clear the capture
     // after that last paint so the hidden dancer cannot linger in OBS.
     if (!visible) hover = false;
@@ -735,11 +736,13 @@ struct Studio : QWidget {
     if (!deep)
       browse(pageIndex);
   }
+  std::function<void()> refreshGuide;
   void browse(Page page) {
     QSignalBlocker block(tabs);
     tabs.setCurrentIndex(page);
     const bool changing = pageIndex != page;
     pageIndex = page;
+    if (refreshGuide) refreshGuide();
     cardScroll->setVisible(page != Appearance);
     appearance.setVisible(page == Appearance);
     previewEffects.reset();
@@ -811,24 +814,29 @@ struct Studio : QWidget {
     row->addWidget(next);
     row->addWidget(skip);
     static_cast<QVBoxLayout *>(gallery.layout())->insertWidget(1, guide);
-    auto showStep = [=, this](int step) {
-      if (step == 4) {
-        guide->hide();
-        guide->deleteLater();
-        return;
-      }
+    current()->guide = guide;
+    refreshGuide = [=, this] {
       const QStringList tips = {uiText("Drag your dancer anywhere on the desktop."),
           uiText("Pick a visualizer to move with the music."),
           uiText("Choose a dance, then play music in any app."),
           uiText("Adjust the colors and size of your effects.")};
-      tabs.setCurrentIndex(step);
-      tip->setText(tips.at(step));
-      next->setText(uiText(step == 3 ? "Done" : "Next"));
-      skip->setVisible(step != 3);
+      tip->setText(tips.at(pageIndex));
+      next->setText(uiText(pageIndex == Appearance ? "Done" : "Next"));
+      skip->setText(uiText("Skip"));
+      skip->setVisible(pageIndex != Appearance);
     };
-    connect(next, &QPushButton::clicked, guide, [showStep, step=0]() mutable { showStep(++step); });
-    connect(skip, &QPushButton::clicked, guide, [showStep] { showStep(4); });
-    showStep(0);
+    auto dismiss = [this, guide] {
+      refreshGuide = {};
+      guide->hide();
+      guide->deleteLater();
+    };
+    connect(next, &QPushButton::clicked, guide, [this, dismiss] {
+      if (pageIndex == Appearance) dismiss();
+      else tabs.setCurrentIndex(pageIndex + 1);
+    });
+    connect(skip, &QPushButton::clicked, guide, dismiss);
+    tabs.setCurrentIndex(Characters);
+    refreshGuide();
     guide->show();
   }
 
@@ -2480,9 +2488,19 @@ int main(int argc, char **argv) {
     });
   } else {
     ui.hotkeys.start(&ui, *prefs, [&ui](int action) { ui.handleHotkey(action); });
-    if (firstImport) ui.welcome();
     ui.tray.show();
     ui.show();
+    if (firstImport) {
+      ui.welcome();
+      auto *actor = ui.current();
+      if (!prefs->contains("pos") && ui.frameGeometry().intersects(actor->geometry())) {
+        auto bounds = ui.screen()->availableGeometry();
+        auto side = ui.frameGeometry().right() + 12;
+        if (side + actor->width() > bounds.right())
+          side = ui.frameGeometry().left() - actor->width() - 12;
+        actor->place({side, ui.frameGeometry().center().y() - actor->height()/2}, ui.screen());
+      }
+    }
     if (!args.contains("--check-live")) {
       QTimer::singleShot(2500, &ui, [&ui] { ui.checkUpdates(true); });
       auto *daily = new QTimer(&ui);
