@@ -12,6 +12,7 @@ struct Skin {
   bool shuffleSteps = false;
   bool armSteps = false;
   bool industrialSteps = false;
+  QList<QPixmap> notebook;
   bool industrialFootwork() const { return frames.size() >= 143; }
   bool bonusSteps() const { return frames.size() >= 159; }
   bool jumpTurns() const { return frames.size() >= 175; }
@@ -121,6 +122,14 @@ bool loadPack(QString dir, bool materials = true) {
       skin.shuffleSteps = extra.size() >= 64;
       skin.armSteps = extra.size() >= 80;
       skin.industrialSteps = extra.size() >= 96;
+    }
+    if (value.toObject().contains("notebook")) {
+      auto notes = value["notebook"].toArray();
+      if (skin.frames.size() != 299 || notes.size() != 6) return false;
+      for (auto path : notes) {
+        if (!load(path.toString())) return false;
+        skin.notebook << skin.frames.takeLast();
+      }
     }
     skin.scale = value["scale"].toDouble(1.);
     if (skin.scale < .5 || skin.scale > 1.5)

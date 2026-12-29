@@ -305,7 +305,12 @@ struct Overlay : QWidget {
     QPointF travel;
     int k = setting("idle") == 2 ? (hover ? 27 : 7)
                                  : (int(now / 2) % 6 == 5 ? 7 : 6);
-    if (rhythm.active) {
+    const bool listening = rhythm.active && !cast.empty() &&
+        !cast[skin].notebook.empty() && setting("notebook") && rhythm.speechSeconds >= 0;
+    const int note = listening ? notebookPose(rhythm.speechSeconds) : -1;
+    if (listening) {
+      k = 6;
+    } else if (rhythm.active) {
       effect(p, rect(), visualizer(), tint(),
              .29 + .06 * setting("radius", 1), rhythm);
       int dance = danceStyle();
@@ -340,7 +345,7 @@ struct Overlay : QWidget {
       p.translate(0, -h * 42 / 512);
       p.scale(cast[skin].scale, cast[skin].scale);
       p.translate(0, h * 42 / 512);
-      auto pix = cast[skin].frames[k];
+      auto pix = note >= 0 ? cast[skin].notebook[note] : cast[skin].frames[k];
       auto size = pix.size().scaled(int(h), int(h), Qt::KeepAspectRatio);
       // Filter down to device pixels once per sprite and display size.
       // A single bilinear sample can lose fine outlines on small overlays.
@@ -348,7 +353,7 @@ struct Overlay : QWidget {
       pix = dancerPixmap(pix, pixels);
       QRect target(-size.width()/2, -size.height()-(k==4 ? height()/8 : 0),
                    size.width(),size.height());
-      if (rhythm.active)
+      if (rhythm.active && !listening)
         accents.draw(p, setting("accent"), rhythm, tint(), pix, target,
                      .29 + .06 * setting("radius", 1));
       p.drawPixmap(target,pix);
@@ -974,6 +979,7 @@ struct Studio : QWidget {
     choice("performance", "Performance", {"Auto", "Eco 30 FPS", "Smooth 60 FPS"});
     choice("intensity", "Dance intensity", {"Adaptive", "Relaxed", "Energetic"});
     check(row(), "obs", "OBS window", 0);
+    check(row(), "notebook", "Take notes during speech (beta)", 0);
     choice("idle", "On silence", {"Hide", "Rest", "Wait"});
     QStringList sizes = {"Small", "Medium", "Large"};
     choice("size", "Display size", sizes);
@@ -1911,7 +1917,7 @@ int main(int argc, char **argv) {
     }
     auto sampleSkin = cast.last();
     for (const auto &candidate : cast)
-      if (candidate.armSteps)
+      if (candidate.armSteps && sampleSkin.notebook.empty())
         sampleSkin = candidate;
     sampleSkin.name = "Round trip";
     auto path = tmp.filePath("one.bbpack"),
@@ -1933,6 +1939,7 @@ int main(int argc, char **argv) {
     BuddyPack::restore(installed);
     if (cast.size() != count + 1 ||
         cast.last().frames.size() != sampleSkin.frames.size() ||
+        cast.last().notebook.size() != sampleSkin.notebook.size() ||
         cast.last().industrialSteps != sampleSkin.industrialSteps ||
         cast.last().name != sampleSkin.name)
       return 33;
@@ -2141,6 +2148,16 @@ int main(int argc, char **argv) {
       if (subject->capture->frame.isNull()) return 104;
     }
     prefs->setValue("accent", 0);
+    if (!cast[subject->skin].notebook.empty()) {
+      prefs->setValue("notebook",1);
+      for (double t : {.1,.3,.6,1.1,1.5,2.7,9.}) {
+        rhythm.speechSeconds=t;
+        subject->grab();
+        if (subject->capture->frame.isNull()) return 109;
+      }
+      prefs->setValue("notebook",0);
+      rhythm.speechSeconds=-1;
+    }
     prefs->setValue("hidden", 1);
     subject->tick();
     if (!subject->capture->isVisible() || !subject->capture->frame.isNull()) return 106;

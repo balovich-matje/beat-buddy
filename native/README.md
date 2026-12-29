@@ -52,3 +52,9 @@ Global shortcuts use macOS Carbon, Windows RegisterHotKey or X11 when built with
 With multiple dancers, choose the instance in Options. Only that dancer responds to mouse input, and the global lock still disables all interaction. By default dance and visualizer selections affect the selected instance. Uncheck the scope box to apply the next dance or visualizer choice to everyone. New dancers copy the current styles. Extras last for the session and the main dancer keeps its preferences across launches.
 
 See [silent music regression tests](MUSIC_TESTS.md) for local multi-track checks.
+
+## Optional notebook reaction
+
+Enable **Advanced settings → Take notes during speech (beta)** for a pack with notebook artwork. The reaction needs at least 15 seconds of conversation-like audio. It alternates short writing sequences with listening poses. Audio analysis stays on the device and uses the existing playback signal. Singing, sparse music or tightly compressed speech can confuse it. This experiment is off by default.
+
+A 299-frame skin can add a parallel `notebook` array of six relative PNG paths in pack.json. Use the same scale and foot line for drawing the book, opening it, three writing poses and a thinking pose. Export stores those six extra frames after the regular 299. Older builds cannot import a 305-frame archive.

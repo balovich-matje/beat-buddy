@@ -95,6 +95,24 @@ int fileTrace(const QString &path) {
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
   auto args = app.arguments();
+  if (args.size()==3 && args[1]=="--speech") {
+    QFile file(args[2]);
+    if (!file.open(QIODevice::ReadOnly)) return 3;
+    std::array<float,960> samples;
+    Conversation speech;
+    int windows=0, listening=0, writing=0;
+    while (file.read(reinterpret_cast<char *>(samples.data()),sizeof(samples))==sizeof(samples)) {
+      double power=0;
+      for (double x : samples) power += x*x;
+      double t=speech.advance(std::sqrt(power/samples.size()));
+      if (t>=0) ++listening;
+      if (notebookPose(t)>=0) ++writing;
+      ++windows;
+    }
+    if (!windows || file.error()!=QFileDevice::NoError) return 5;
+    std::printf("%.2f %.2f %.2f\n",windows*.02,listening*.02,writing*.02);
+    return 0;
+  }
   if (args.size() == 4 && args[1] == "--export-pack") {
     return loadPack(args[2]) && cast.size() == 1 &&
                    BuddyPack::write(args[3], cast.first()) ? 0 : 8;

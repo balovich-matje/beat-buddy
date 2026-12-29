@@ -1,5 +1,6 @@
 #pragma once
 #include "pulse.h"
+#include "speech.h"
 #include <QtMultimedia>
 #include <array>
 #include <cmath>
@@ -113,6 +114,7 @@ struct Beat {
   std::array<double, 21> bars{};
   double beat = 0, level = 0;
   double bpm = 0;
+  double speechSeconds = -1;
   double songBeat = 0; // Continuous across drop and quiet-mode overrides.
   bool active = false, drop = false, bassPulse = false;
   bool kickEntrance = false, metalDrive = false;
@@ -125,6 +127,7 @@ class Meter {
   int rate = 0, n = 0;
   double ref = .001, clock = 0, impact = -10;
   Pulse pulse;
+  Conversation conversation;
   double slow = 0, slow2 = 0, fast = 0, midPower = 0, prevMid = 0, prevLow = 0;
   std::mutex mutex;
   Beat state;
@@ -155,12 +158,15 @@ public:
     impact = -10;
     ref = .001;
     pulse = {};
+    conversation = {};
     slow = slow2 = fast = midPower = prevMid = prevLow = 0;
   }
   void feed(const float *data, int size, int channels, int hz) {
     if (!data || channels < 1 || hz < 8000)
       return;
     std::lock_guard lock(mutex);
+    if (rate != hz || (heard.isValid() && heard.elapsed() > 2600))
+      conversation = {};
     if (rate != hz) {
       rate = hz;
       n = 0;
@@ -200,6 +206,7 @@ public:
       // survives changes in player volume. Require modulation so a steady
       // hum alone cannot drive the stronger choreography.
       double full = std::sqrt(fullPower / n);
+      state.speechSeconds = conversation.advance(full);
       fullPower = 0;
       const double old = fullBand[(cursor + 300) % fullBand.size()];
       fullSum += full - old;

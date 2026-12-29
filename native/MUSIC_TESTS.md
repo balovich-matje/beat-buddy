@@ -188,3 +188,13 @@ python3 tools/endurance.py "$PACK" Media/test-tracks/*.mp3
 ```
 
 Supply one local mix instead of the glob to check a particular set. Use --seconds for shorter runs. This needs ffmpeg and NumPy. It streams decoded mono audio to temporary disk storage (about 660 MiB per hour) and replays the same uninterrupted timeline separately for Shuffle and Jumpstyle 2. The JSON at .build/endurance.json reports track boundaries, frame coverage and pose changes. The checks cover timeline continuity and valid sprite indices. Use labelled beats for sync accuracy and real-time display tests for performance.
+
+### Notebook reaction
+
+Use two sets of local audio files. The first should contain extended conversation. The second should include vocals, quiet breakdowns, rhythmic passages and other cases where the notebook should stay hidden.
+
+```sh
+python3 tools/speech_test.py --speech Media/speech/*.wav --music Media/test-tracks/*.mp3
+```
+
+Each recording starts with fresh state. The replay compares time classified as conversation with time actually showing notebook frames. A positive case passes if the notebook appears at least once. A negative case fails if it appears at all. These checks don't measure word recognition or prove that a passage is speech. The detector only looks at level changes, pauses and how regularly the accents repeat.

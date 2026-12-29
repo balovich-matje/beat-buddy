@@ -44,6 +44,7 @@ inline QString uiText(const QString &english) {
       {"Adaptive", "По музыке"},
       {"Relaxed", "Спокойно"},
       {"Energetic", "Энергично"},
+      {"Take notes during speech (beta)", "Записывать речь в блокнот (бета)"},
       {"OBS window", "Окно для OBS"},
       {"Accent", "Акцент"},
       {"Musical notes", "Ноты"},

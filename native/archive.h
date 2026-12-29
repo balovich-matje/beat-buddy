@@ -13,14 +13,16 @@ inline bool write(const QString &path, const Skin &skin) {
   auto name = skin.name.toUtf8();
   if (name.isEmpty() || name.size() > 256)
     return false;
-  out << quint32(0x42425031) << quint32(skin.frames.size()) << skin.scale;
+  if (!skin.notebook.empty() && (skin.frames.size()!=299 || skin.notebook.size()!=6))
+    return false;
+  out << quint32(0x42425031) << quint32(skin.frames.size()+skin.notebook.size()) << skin.scale;
   auto block = [&](const QByteArray &bytes) {
     out << quint32(bytes.size());
     return out.writeRawData(bytes.constData(), bytes.size()) == bytes.size();
   };
   if (!block(name))
     return false;
-  for (const auto &frame : skin.frames) {
+  for (const auto &frame : skin.frames + skin.notebook) {
     QByteArray png;
     QBuffer buffer(&png);
     if (!buffer.open(QIODevice::WriteOnly) || !frame.save(&buffer, "PNG") ||
@@ -42,7 +44,7 @@ inline bool read(const QString &path, Skin &skin) {
   if (magic != 0x42425031 ||
       (count != 31 && count != 63 && count != 79 && count != 95 &&
        count != 111 && count != 127 && count != 143 && count != 159 && count != 175 &&
-       count != 199 && count != 207 && count != 219 && count != 227 && count != 243 && count != 267 && count != 299) ||
+       count != 199 && count != 207 && count != 219 && count != 227 && count != 243 && count != 267 && count != 299 && count != 305) ||
       !(next.scale >= .5 && next.scale <= 1.5))
     return false;
   auto block = [&](quint32 limit) {
@@ -69,7 +71,7 @@ inline bool read(const QString &path, Skin &skin) {
     auto image = reader.read();
     if (image.isNull())
       return false;
-    next.frames << QPixmap::fromImage(
+    (i < 299 ? next.frames : next.notebook) << QPixmap::fromImage(
         image.convertToFormat(QImage::Format_ARGB32_Premultiplied));
   }
   if (!file.atEnd() || in.status() != QDataStream::Ok)

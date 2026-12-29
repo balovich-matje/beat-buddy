@@ -1,7 +1,28 @@
 #include "pulse.h"
+#include "speech.h"
 #include <cstdio>
 
 int main() {
+  // Silence, steady energy and a regular kick must never trigger notes.
+  Conversation c;
+  for (int i=0; i<3000; ++i) {
+    double rms = i<1000 ? 0. : i<2000 ? .3 : (i%20 < 10 ? .3 : .01);
+    if (c.advance(rms)>=0) return 20;
+  }
+  c = {};
+  double age=-1;
+  for (int i=0;i<750;++i) {
+    int k=i%150;
+    bool pause=k<8 || (k>=20 && k<33) || (k>=72 && k<85) ||
+               (k>=99 && k<114) || (k>=122 && k<129);
+    age=c.advance(pause ? .002 : (k*k*17 % 31 < 18 ? .1 : .2));
+    if (i<749 && age>=0) return 21;
+  }
+  if (notebookPose(age)!=0 || notebookPose(3.4)<2 || notebookPose(9)!=-1)
+    return 22;
+  for (int i=0;i<100;++i) age=c.advance(0);
+  if (age>=0) return 23;
+
   // A loud start and short echo precede a softer repeating pattern.
   // Neither should keep the clock on the intro's shorter interval.
   Pulse intro;
