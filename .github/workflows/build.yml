@@ -100,6 +100,7 @@ jobs:
           mkdir -p "$app/Contents/Resources"
           cp README.md LICENSE "$app/Contents/Resources/"
           macdeployqt "$app" -no-strip
+          codesign --force --deep --sign - "$app"
           ditto -c -k --keepParent --norsrc "$app" "$archive"
           ditto -x -k "$archive" verify
           app=verify/BeatBuddy.app
