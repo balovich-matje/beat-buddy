@@ -6,7 +6,35 @@
 // Four cyclic pages with three visible at once. Actual buttons keep the
 // adjacent destinations accessible to keyboard and assistive technology.
 class Compass final : public QWidget {
-  std::array<QPushButton *, 4> buttons{};
+  class Label final : public QAbstractButton {
+  public:
+    using QAbstractButton::QAbstractButton;
+    double distance = 0, shift = 0;
+    void paintEvent(QPaintEvent *) override {
+      QPainter p(this);
+      p.setRenderHint(QPainter::TextAntialiasing);
+      const double focus = .5 + .5 * std::cos(std::min(1., distance) * 3.14159265);
+      const double edge = std::clamp((1.55 - distance) / .55, 0., 1.);
+      auto face = font();
+      face.setPixelSize(20);
+      face.setWeight(QFont::DemiBold);
+      p.setFont(face);
+      QFontMetricsF metrics(face);
+      double w = metrics.horizontalAdvance(text());
+      double scale = std::min(.65 + .35 * focus, (width()-6.) / std::max(1., w));
+      p.translate(width()*.5 + shift, height()*.5);
+      p.scale(scale, scale);
+      p.setOpacity(edge * ((underMouse() || hasFocus()) ? 1. : .58 + .42 * focus));
+      p.setPen(palette().color(QPalette::WindowText));
+      double base = (metrics.ascent()-metrics.descent())*.5;
+      p.drawText(QPointF(-w*.5, base), text());
+      if (hasFocus() && window()->testAttribute(Qt::WA_KeyboardFocusChange)) {
+        p.setPen(QPen(palette().highlight().color(), 2));
+        p.drawLine(QPointF(-9, base+5), QPointF(9, base+5));
+      }
+    }
+  };
+  std::array<Label *, 4> buttons{};
   QVariantAnimation motion;
   double position = 0;
   int active = 0;
@@ -18,9 +46,14 @@ class Compass final : public QWidget {
     for (int i = 0; i < 4; ++i) {
       auto *button = buttons[i];
       const double offset = std::remainder(i - position, 4.);
-      button->setVisible(std::abs(offset) < 1.5);
-      button->setGeometry(qRound((offset + 1.) * step) + 2, 3,
-                          qRound(step) - 4, height() - 6);
+      double x = width()*.5 + offset*step;
+      int span = qRound(step);
+      int left = qRound(x-span*.5);
+      button->distance = std::abs(offset);
+      button->shift = x - left - span*.5;
+      button->setGeometry(left, 0, span, height());
+      button->setVisible(button->distance < 1.55);
+      button->update();
     }
   }
   void resizeEvent(QResizeEvent *) override { arrange(); }
@@ -40,16 +73,9 @@ class Compass final : public QWidget {
 public:
   std::function<void(int)> changed;
   Compass() {
-    setFixedHeight(44);
-    setStyleSheet(R"(
-      QPushButton { border:none; border-radius:11px; background:transparent;
-                    color:palette(text); padding:0; font-size:13px; }
-      QPushButton:hover { background:rgba(128,128,128,0.12); }
-      QPushButton:checked { background:rgba(65,143,245,0.19); font-weight:600; }
-      QPushButton:focus { border:1px solid #579beb; }
-    )");
+    setFixedHeight(50);
     for (int i = 0; i < 4; ++i) {
-      auto *b = buttons[i] = new QPushButton(this);
+      auto *b = buttons[i] = new Label(this);
       b->setCheckable(true);
       b->setChecked(i == active);
       b->setCursor(Qt::PointingHandCursor);
@@ -63,8 +89,8 @@ public:
         buttons[active]->setFocus();
       });
     }
-    motion.setDuration(230);
-    motion.setEasingCurve(QEasingCurve::OutCubic);
+    motion.setDuration(330);
+    motion.setEasingCurve(QEasingCurve::InOutCubic);
     connect(&motion, &QVariantAnimation::valueChanged, this, [this](const QVariant &v) {
       position = v.toDouble();
       arrange();
@@ -80,8 +106,9 @@ public:
     active = i;
     motion.stop();
     if (isVisible()) {
-      motion.setStartValue(position);
-      motion.setEndValue(position + std::remainder(active - position, 4.));
+      const double from = position;
+      motion.setStartValue(from);
+      motion.setEndValue(from + std::remainder(active - from, 4.));
       motion.start();
     } else {
       position = i;

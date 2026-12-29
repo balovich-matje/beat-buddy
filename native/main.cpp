@@ -28,6 +28,7 @@ static bool powerSaving() {
 #include "hotkeys.h"
 #include "update.h"
 #include "compass.h"
+#include "buddy_icon.h"
 #include <iostream>
 #include <optional>
 
@@ -476,7 +477,6 @@ struct Studio : QWidget {
   Accents previewEffects;
   QStackedWidget *views = nullptr;
   QPushButton *advanced = nullptr;
-  QPropertyAnimation *fade = nullptr;
   Hotkeys hotkeys;
   bool pausedLive = false;
   QPushButton *pauseButton = nullptr, *hideButton = nullptr;
@@ -680,13 +680,6 @@ struct Studio : QWidget {
     advanced->setText(uiText(deep ? "Back to gallery" : "Advanced settings"));
     if (!deep)
       browse(pageIndex);
-    animateView();
-  }
-  void animateView() {
-    if (isVisible()) {
-      fade->stop();
-      fade->start();
-    }
   }
   void browse(Page page) {
     QSignalBlocker block(tabs);
@@ -696,10 +689,8 @@ struct Studio : QWidget {
     cardScroll->setVisible(page != Appearance);
     appearance.setVisible(page == Appearance);
     previewEffects.reset();
-    if (changing) {
+    if (changing)
       cardScroll->verticalScrollBar()->setValue(0);
-      animateView();
-    }
     packFooter.setVisible(page == Characters);
     const auto dances = danceNames();
     cards.clear();
@@ -766,14 +757,11 @@ struct Studio : QWidget {
     left->setWidgetResizable(true);
     left->setWidget(settings);
     views->addWidget(left);
-    auto *opacity = new QGraphicsOpacityEffect(views);
-    opacity->setOpacity(1.);
-    views->setGraphicsEffect(opacity);
-    fade = new QPropertyAnimation(opacity, "opacity", this);
-    fade->setDuration(155);
-    fade->setEasingCurve(QEasingCurve::OutCubic);
-    fade->setStartValue(.64);
-    fade->setEndValue(1.);
+    // Never cache a translucent rendering of the stack. On macOS the
+    // previous gallery could survive under the scroll area's native controls.
+    views->setAutoFillBackground(true);
+    left->viewport()->setAutoFillBackground(true);
+    settings->setAutoFillBackground(true);
     advanced = new QPushButton;
     advanced->setCursor(Qt::PointingHandCursor);
     auto muted = advanced->palette();
@@ -1123,7 +1111,11 @@ struct Studio : QWidget {
     refresh(0);
 
     shell->setSizeConstraint(QLayout::SetFixedSize);
-    tray.setIcon(QIcon(cast.first().frames[0]));
+#ifdef Q_OS_MACOS
+    tray.setIcon(buddyIcon(true));
+#else
+    tray.setIcon(QApplication::windowIcon());
+#endif
     menu.addAction("Options", this, [this] { focus(current()->id); });
     menu.addAction("Listen / stop", this, [this] { listen(); });
     pauseAction = menu.addAction("Pause / Resume", this, [this] { pauseOrResume(); });
@@ -1350,6 +1342,7 @@ struct Studio : QWidget {
 };
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
+  app.setWindowIcon(buddyIcon());
   app.setQuitOnLastWindowClosed(false);
   timer.start();
   auto args = app.arguments();
@@ -2121,7 +2114,16 @@ int main(int argc, char **argv) {
       return 102;
     ui.advanced->click();
     ui.tabs.setCurrentIndex(Studio::Characters);
-    if (ui.width() != compact)
+    for (int i = 0; i < 4; ++i) {
+      ui.advanced->click();
+      if (!ui.gallery.isHidden() || ui.views->graphicsEffect() ||
+          !ui.views->autoFillBackground() || ui.views->currentWidget()->isHidden())
+        return 107;
+      ui.advanced->click();
+      if (ui.gallery.isHidden() || !ui.views->widget(1)->isHidden())
+        return 108;
+    }
+    if (ui.tray.icon().isNull() || ui.width() != compact)
       return 15;
     // Render the clean capture path independently of a running OBS instance.
     prefs->setValue("obs", 1);
