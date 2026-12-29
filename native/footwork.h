@@ -16,13 +16,14 @@ struct ShuffleClock {
       const double next = std::min(std::ceil(beat*2)/2, std::ceil(beat*3)/3);
       phase = next - beat < .045 ? next : beat;
       motion = music.motion;
-      rate = 1.65;
-    } else if (dt > 0 && music.bpm > 180) {
-      // A confirmed fast pulse exceeds the gentle glide speed limit.
-      // Recover phase without trying to replay any accumulated backlog.
+      rate = music.bpm > 0 ? music.bpm / 60. : 1.65;
+    } else if (dt > 0 && music.bpm > 0) {
+      // Track the detected pulse even above 129 BPM. Limit corrections,
+      // not the underlying tempo, and never replay whole missed strides.
       rate = music.bpm / 60.;
       const double error = std::remainder(beat - phase - rate * dt, 1.);
-      phase += dt * (rate + 1.5 * error);
+      const double limit = .14 * rate;
+      phase += dt * (rate + std::clamp(4 * error, -limit, limit));
     } else if (dt > 0) {
       double speed = qBound(0., (beat - previous) / dt, 3.);
       rate += (speed - rate) * (1 - std::exp(-dt * 2));
@@ -147,20 +148,24 @@ inline Step armDance(const Beat &music, int dance,
     // shoulders and torso carry the accents without sliding the feet.
     return {111 + key, reverse, 0., 0.};
   }
-  // Keep the angular lock (6) as a single accent per sixteen beats.
-  static constexpr int electro[][8] = {{0, 1, 2, 4, 5, 3, 6, 7},
-                                       {1, 0, 7, 2, 4, 5, 1, 3},
-                                       {5, 3, 1, 0, 2, 5, 4, 7},
-                                       {7, 1, 0, 3, 5, 4, 2, 0}};
-  static constexpr int rest[] = {0, 7, 1, 7};
-  int slot = int(b * 2) % 8;
-  int key = quiet ? rest[beat % 4] : electro[(beat / 4) % 4][slot];
-  return {103 + key, bool((beat / 4) % 2),
-          (quiet ? .01 : .04) * std::sin(b * 1.57079633),
-          (quiet        ? .005
-           : music.drop ? .028
-                        : .016) *
-              bounce};
+  // Use the angular lock (6) only twice per 32 beats.
+  // Alternate wrist rolls, overhead arcs and punches, then mirror the sequence.
+  static constexpr int electro[][8] = {
+      {0, 1, 2, 4, 5, 7, 3, 6}, {1, 0, 2, 3, 7, 5, 4, 3},
+      {5, 4, 1, 0, 2, 3, 4, 7}, {1, 7, 4, 5, 4, 3, 2, 0},
+      {1, 2, 0, 4, 7, 5, 4, 6}, {3, 1, 2, 0, 1, 4, 7, 5},
+      {0, 2, 4, 3, 1, 7, 5, 4}, {5, 7, 3, 1, 2, 4, 1, 3}};
+  static constexpr int rest[] = {0, 1, 7, 4};
+  const int slot = int(b * 2) % 8;
+  const int key = quiet ? rest[beat % 4] : electro[(beat / 4) % 8][slot];
+  const bool reverse = ((beat / 4) + (beat / 32)) % 2;
+  // The outstretched poses are off-centre. Recenter the hips so an
+  // outward arm strike doesn't pull the standing foot across the floor.
+  static constexpr double balance[] = {-.03, -.010, -.023, -.009,
+                                       .004, .03, -.004, .026};
+  return {103 + key, reverse, (reverse ? -1 : 1) * balance[key] +
+          (quiet ? .005 : .019) * std::sin(b * 1.57079633),
+          (quiet ? .005 : music.drop ? .028 : .016) * bounce};
 }
 
 // Half-beat keys. Every phrase enters and leaves through a front-facing
@@ -234,7 +239,7 @@ inline Step shuffle(const Beat &music) {
     // Carry the pelvis through each exchange. Keep most travel close to
     // the pose switch, with a short plateau while the toe bears weight.
     const int next = int(std::round(position));
-    const double blend = ease(std::clamp((position - next) * 2.3 + .5, 0., 1.));
+    const double blend = ease(std::clamp((position - next) * 3.4 + .5, 0., 1.));
     slide = (1 - blend) * planted(next - 1) + blend * planted(next);
   }
   const double lift = glide ? 0.
@@ -310,7 +315,8 @@ inline Step jumpTricks(const Beat &music, const JumpIntensity &jump) {
       const double shift = pose == 272 ? -.021 : snap ? .036 : .015;
       return {pose, mirror, side * shift, (jump.soft ? .004 : .02) * pulse * pulse};
     }
-    return {phase < .35 ? 267 : phase < .72 ? 268 : 238, mirror, 0., .01*pulse};
+    return {phase < .35 ? 267 : phase < .72 ? 268 : 238, mirror,
+            phase < .72 ? 0. : (mirror ? -.028 : .028), .01*pulse};
   }
   const int *row = phrases[id] + 3 * count;
   int key = phase < .36 ? 0 : phase < .68 ? 1 : 2;
@@ -346,19 +352,27 @@ inline Step jumpTricks(const Beat &music, const JumpIntensity &jump) {
     else if (pose == 279 && row[1] == 293) pose = 292;
   }
   // Crouched airborne drawings already shorten the silhouette by
-  // 20-25 atlas pixels. Register the crown, then apply a continuous hop
-  // across takeoff and landing rather than lifting only the apex cell.
-  const double tuck = pose == 292 ? .105 : pose == 293 ? .1 : pose == 291 ? .02 : 0.;
+  // 20-25 atlas pixels. Split registration between crown and hips.
+  // A full head-height offset makes the hips pop down on landing.
+  const double tuck = pose == 292 ? .073 : pose == 293 ? .071 : pose == 291 ? .02 : 0.;
   const bool flight = !jump.soft && row[1] >= 291 && row[1] <= 293;
   const double lift = (jump.soft ? .004 : jump.accent ? .027 : .013) * pulse * pulse;
-  double shift = pose == 219 ? -.036 : pose == 39 ? .045 :
-                 pose == 238 || pose == 241 ? .023 : 0.;
-  // Apply registration in each drawing's local facing. Cross-steps
-  // can exchange lead feet within a single bar.
-  if (pose == 272 || pose == 288 || pose == 276) shift = -.021;
-  if (pose == 271 || pose == 269) shift = .015;
-  if (pose == 270 || pose == 281) shift = .036;
-  if (pose == 283 || pose == 291) shift = .021;
+  // Center the weight over the planted leg. Apply registration in each
+  // drawing's local facing, including lead changes within a single bar.
+  double shift = 0.;
+  switch (pose) {
+    case 219: case 220: shift = -.036; break;
+    case 39: shift = .054; break;
+    case 238: shift = .042; break;
+    case 221: case 241: shift = .023; break;
+    case 224: shift = .036; break;
+    case 272: case 288: case 276: case 235: shift = -.021; break;
+    case 171: shift = -.010; break;
+    case 59: shift = -.021; break;
+    case 271: case 269: shift = .015; break;
+    case 270: case 281: shift = .036; break;
+    case 283: case 291: shift = .021; break;
+  }
   if (reverse != mirror) shift = -shift;
   if (id == 5 || id == 17)
     shift += .025 * std::sin((count + key / 3.) * 1.57079633);

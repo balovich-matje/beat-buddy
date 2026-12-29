@@ -20,6 +20,13 @@ int main() {
       package.digest.size() != 32 ||
       !Release::parse(data, "other").url.isEmpty())
     return 1;
+  const QVersionNumber older(1,2,2);
+  if (Release::installableVersion(package, older, true) != "1.2.3" ||
+      !Release::installableVersion(package, older, false).isEmpty() ||
+      !Release::installableVersion(package, package.version, true).isEmpty() ||
+      !Release::installableVersion(package, QVersionNumber(2,0,0), true).isEmpty() ||
+      !Release::installableVersion(Release::parse(data,"missing"), older, true).isEmpty())
+    return 5;
   for (auto key : {"digest", "size", "browser_download_url", "name", "state"}) {
     auto bad = asset;
     bad[key] = key == QByteArray("size") ? QJsonValue(Release::maxArchive + 1)

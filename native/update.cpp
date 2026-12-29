@@ -148,7 +148,8 @@ cd "$app" && exec "$app/$exe" --update-failed
 
 class Job final : public QObject {
   QWidget *owner;
-  QProgressDialog *progress;
+  QProgressDialog *progress = nullptr;
+  std::function<void(QString)> available;
   QNetworkAccessManager net;
   Release::Package package;
   std::unique_ptr<QTemporaryDir> stage;
@@ -161,10 +162,11 @@ class Job final : public QObject {
     if (done)
       return;
     done = true;
-    progress->hide();
-    progress->deleteLater();
-    owner->setProperty("updating", false);
-    if (!message.isEmpty()) {
+    if (progress) {
+      progress->hide();
+      progress->deleteLater();
+    }
+    if (progress && !message.isEmpty()) {
       if (error)
         QMessageBox::warning(owner, "BeatBuddy", message);
       else
@@ -243,9 +245,12 @@ class Job final : public QObject {
         Release::parse(QJsonDocument::fromJson(metadata).object(), assetName());
     if (package.version.isNull())
       return finish(uiText("No release available"));
-    if (package.version <= QVersionNumber::fromString(BEATBUDDY_VERSION))
-      return finish(uiText("BeatBuddy is up to date."), false);
+    const auto installed = QVersionNumber::fromString(BEATBUDDY_VERSION);
     const auto version = package.version.toString();
+    available(Release::installableVersion(package, installed, canInstall()));
+    // A background probe only updates the label. Never prompt or download.
+    if (!progress) return finish();
+    if (package.version <= installed) return finish(uiText("BeatBuddy is up to date."), false);
     if (package.url.isEmpty())
       return finish(
           uiText("No verified package is available for this platform."));
@@ -340,16 +345,20 @@ class Job final : public QObject {
   }
 
 public:
-  explicit Job(QWidget *window) : QObject(window), owner(window) {
+  Job(QWidget *window, std::function<void(QString)> notify)
+      : QObject(window), owner(window), available(std::move(notify)) {
+    fetch(Release::latest, false);
+  }
+  void interactive() {
+    if (done || progress) return;
     progress = new QProgressDialog(uiText("Checking for updates…"),
-                                   uiText("Cancel"), 0, 0, window);
+                                   uiText("Cancel"), 0, 0, owner);
     progress->setWindowTitle("BeatBuddy");
     progress->setAutoClose(false);
     progress->setAutoReset(false);
     progress->setWindowModality(Qt::WindowModal);
     connect(progress, &QProgressDialog::canceled, this, [this] { finish(); });
     progress->show();
-    fetch(Release::latest, false);
   }
 };
 } // namespace
@@ -358,10 +367,12 @@ bool verifyInstalled(const QString &version) {
   return canInstall() && version == BEATBUDDY_VERSION;
 }
 
-void check(QWidget *owner) {
-  if (owner->property("updating").toBool())
-    return;
-  owner->setProperty("updating", true);
-  new Job(owner);
+void check(QWidget *owner, std::function<void(QString)> available, bool silent) {
+  // A click during the launch check promotes the same request.
+  static QPointer<Job> current;
+  if (!current)
+    current = new Job(owner, std::move(available));
+  if (!silent)
+    current->interactive();
 }
 } // namespace Updates

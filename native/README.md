@@ -58,3 +58,9 @@ See [silent music regression tests](MUSIC_TESTS.md) for local multi-track checks
 Enable **Advanced settings → Take notes during speech (beta)** for a pack with notebook artwork. The reaction needs at least 15 seconds of conversation-like audio. It alternates short writing sequences with listening poses. Audio analysis stays on the device and uses the existing playback signal. Singing, sparse music or tightly compressed speech can confuse it. This experiment is off by default.
 
 A 299-frame skin can add a parallel `notebook` array of six relative PNG paths in pack.json. Use the same scale and foot line for drawing the book, opening it, three writing poses and a thinking pose. Export stores those six extra frames after the regular 299. Older builds cannot import a 305-frame archive.
+
+## Settings in 0.15
+
+The first pack import shows a skippable tour. The installed version appears beside the Advanced settings link. On normal startup and every 24 hours while running, BeatBuddy requests the latest stable release metadata from GitHub. The background check never downloads or installs a package. On supported portable builds, **Check updates** changes to **Update app** when a newer verified package is available. Clicking it rechecks availability and asks before installing and restarting. Manual checking remains available after a network failure.
+
+Internal playback uses a continuous beat clock for sustained tempo changes in tracks at least 48 seconds long. Shorter clips keep the fixed tempo estimate.

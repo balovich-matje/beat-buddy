@@ -1,5 +1,6 @@
 #pragma once
 #include "audio.h"
+#include "file_tempo.h"
 struct Plan {
   QAudioDecoder decoder;
   QVector<Beat> spectrum;
@@ -7,6 +8,7 @@ struct Plan {
   QVector<int> drops;
   QVector<Motion> motion;
   Meter analyzer;
+  FileTempo tempo;
   double period = 0, offset = 0, bass = 0, power = 0;
   int samples = 0;
   Plan() {
@@ -45,6 +47,7 @@ struct Plan {
   void open(QUrl url) {
     decoder.stop();
     energy.clear();
+    tempo.clear();
     spectrum.clear();
     drops.clear();
     motion.clear();
@@ -91,6 +94,8 @@ struct Plan {
         scan(bpm);
       }
     }
+    if (period > 0)
+      tempo.build(energy.constData(), int(energy.size()), 6000 / period, offset);
     auto sorted = energy;
     std::sort(sorted.begin(), sorted.end());
     double ref = sorted[sorted.size() * 85 / 100];
@@ -141,12 +146,15 @@ struct Plan {
       // Keep sub-frame timing for glides instead of snapping to 10 ms bins.
       live.songBeat = qMax(0., (ms / 10. - offset) / period);
       live.bpm = 6000 / period;
+      if (!tempo.empty()) {
+        live.songBeat = live.beat = qMax(0., tempo.beatAt(ms / 10., live.bpm));
+      }
       live.kickEntrance = live.bassPulse = false; // Track-wide energy is already normalized.
       live.motion = motion.value(t, Motion::Rest);
       live.drop = false;
       for (int hit : drops)
-        if (t >= hit && t < hit + 4 * period) {
-          live.beat = (t - hit) / period;
+        if (t >= hit && t < hit + 4 * 6000 / live.bpm) {
+          live.beat = (t - hit) * live.bpm / 6000;
           live.drop = true;
           break;
         }

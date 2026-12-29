@@ -47,6 +47,13 @@ inline Package parse(const QJsonObject &data, const QString &assetName) {
   return result;
 }
 
+inline QString installableVersion(const Package &package,
+                                  const QVersionNumber &installed, bool portable) {
+  if (!portable || package.url.isEmpty() || package.version <= installed)
+    return {};
+  return package.version.toString();
+}
+
 inline bool trustedRedirect(const QUrl &url) {
   return url.scheme() == "https" && url.port(443) == 443 &&
          url.userInfo().isEmpty() &&

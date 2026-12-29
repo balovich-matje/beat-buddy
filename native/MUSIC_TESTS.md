@@ -198,3 +198,9 @@ python3 tools/speech_test.py --speech Media/speech/*.wav --music Media/test-trac
 ```
 
 Each recording starts with fresh state. The replay compares time classified as conversation with time actually showing notebook frames. A positive case passes if the notebook appears at least once. A negative case fails if it appears at all. These checks don't measure word recognition or prove that a passage is speech. The detector only looks at level changes, pauses and how regularly the accents repeat.
+
+### Full artwork and performance checks
+
+Run `python3 tools/art_audit.py "$PACK"` to scan a single toolkit skin, including unused footwork and notebook frames. The report in `.build/art-audit.json` flags clipping, disconnected pixels, possible pale edges, unexpected foot lines and exact footwork duplicates. Compare head width and height within upright glide or notebook groups. Pale suit edges and jumps may be intentional. Use pose_audit.py for facing checks and palette_test.py for dark-brown hair.
+
+With ffmpeg and Python psutil, run `python3 tools/benchmark.py "$EXE" "$PACK" "$TRACK" --start 30 --seconds 12`. This opens temporary click-through dancers and uses a silent replay with isolated settings. Compare Auto with `--budget 1` (power saving) or `--budget 2` (full speed). CPU is the median sampled percent of one core after warm-up. Tick rate measures timer updates, not compositor frames. The GPU reading is for the whole Mac. Linux battery readings require a discharging battery that reports power_now. Missing measurements are null. Compare runs on the same screen with similar background load.

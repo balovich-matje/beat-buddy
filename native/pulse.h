@@ -36,18 +36,20 @@ class Pulse {
       votes = 0;
       return;
     }
-    std::array<double, longestLag> corr{};
-    for (int lag = 60 * hz / maxBpm; lag < std::min(count - 25, longestLag);
-         lag++) {
+    auto correlation = [&](int lag, int window) {
       double sum = 0, a = 0, b = 0;
-      for (int i = lag; i < count; i++) {
+      for (int i = std::max(lag, count - window); i < count; i++) {
         double x = onset[i] - mean, y = onset[i - lag] - mean;
         sum += x * y;
         a += x * x;
         b += y * y;
       }
-      corr[lag] = sum / std::max(.000001, std::sqrt(a * b));
-    }
+      return sum / std::max(.000001, std::sqrt(a * b));
+    };
+    std::array<double, longestLag> corr{};
+    for (int lag = 60 * hz / maxBpm; lag < std::min(count - 25, longestLag);
+         ++lag)
+      corr[lag] = correlation(lag, count);
     auto score = [&](double bpm) {
       double total = 0;
       for (int n = 1; n <= 4; n++) {
@@ -118,11 +120,18 @@ class Pulse {
       best = fast;
       bestScore = strength * 1.4;
     }
-    // Four subdivisions can recur more cleanly than three actual kicks.
-    // Compare phase concentration of the bass-weighted attacks on each
-    // grid before accepting a 4:3 tempo jump, including at cold start.
-    if (best >= 120 && best <= 180 && bestScore > .3 && !triplet) {
-      const int slow = (3 * best + 2) / 4;
+    // Compare bass-weighted phase concentration before accepting a
+    // 4:3 subdivision or promoting a 3:2 rhythm to a fast dance tempo.
+    // Only defend a well-established beat against a 3:2 challenger
+    // (or its half-time reading). Keep cold starts free to acquire
+    // genuine fast kicks.
+    bool phaseSupported = false;
+    const bool fastTriplet = locked && count == capacity &&
+                             std::abs(1.5 * tempo - fast) < 4 &&
+                             (best == fast || std::abs(2 * best - fast) < 4);
+    if (bestScore > .3 &&
+        (fastTriplet || (best >= 120 && best <= 180 && !triplet))) {
+      const int slow = fastTriplet ? (2 * fast + 1) / 3 : (3 * best + 2) / 4;
       auto coherence = [&](int bpm) {
         double x = 0, y = 0, mass = 0;
         const double w = 6.283185307 * bpm / (60 * hz);
@@ -136,15 +145,49 @@ class Pulse {
       const double beats = coherence(slow), subdivisions = coherence(best);
       // Thin breaks can retain subdivisions after the bass fades.
       // Demand a distinct accent on the challenger before speeding up.
-      if (locked && std::abs(tempo - slow) <= 2 && evidence(slow) > .4 * bestScore &&
+      if (!fastTriplet && locked && std::abs(tempo - slow) <= 2 &&
+          evidence(slow) > .4 * bestScore &&
           subdivisions < .14 && beats > .5 * subdivisions) {
         votes = 0;
         return;
       }
       if (evidence(slow) > .25 * bestScore &&
-          beats > .055 && beats > 1.6 * subdivisions) {
+          beats > (fastTriplet ? .22 : .055) && beats > 1.6 * subdivisions) {
+        // Recover quickly when the current lock is the subdivision.
+        phaseSupported = std::abs(best - tempo) < 4;
         best = slow;
         bestScore += std::min(.35, beats - subdivisions);
+      }
+    }
+    // A six-second clock can trail an accelerating drummer by several
+    // beats. When support is weak, let the last two seconds of attacks
+    // steer within the current tempo neighborhood, never to a new alias.
+    if (locked && count == capacity && bestScore < .31) {
+      const int center = int(std::round(tempo));
+      const int radius = int(std::round(.07 * tempo));
+      auto recent = [&](int bpm) {
+        double sum = 0;
+        for (int n = 1; n <= 4; ++n) {
+          const int lag = int(std::round(n * 60. * hz / bpm));
+          sum += correlation(lag, 2 * hz);
+        }
+        return sum;
+      };
+      const double current = recent(center);
+      double peak = current;
+      int nearby = center;
+      for (int bpm = std::max(minBpm, center - radius);
+           bpm <= std::min(maxBpm, center + radius); ++bpm) {
+        const double value = recent(bpm);
+        if (value > peak) {
+          peak = value;
+          nearby = bpm;
+        }
+      }
+      if (peak > .65 && peak > current + .22) {
+        tempo += std::clamp(.2 * (nearby - tempo), -.8, .8);
+        votes = 0;
+        return;
       }
     }
     if (bestScore < .22) {
@@ -161,14 +204,23 @@ class Pulse {
       const bool faster = std::abs(best - 1.5 * tempo) < 3 &&
                           bestScore > .8 && lead > .025;
       const bool slower = std::abs(1.5 * best - tempo) < 3 && lead < .17;
-      if (locked && (slower || (!faster && lead < .12 &&
-                                (bestScore < 1.05 || lead < .025)))) {
+      if (locked && !phaseSupported &&
+          (slower || (!faster && lead < .12 &&
+                      (bestScore < 1.05 || lead < .025)))) {
         votes = 0;
         return;
       }
       votes = std::abs(best - candidate) <= 3 ? votes + 1 : 1;
       candidate = best;
-      const int required = !locked ? 4 : (lead > .12 ? 6 : faster ? 16 : 48);
+      // A short four-against-three fill can briefly dominate both
+      // channels. Wait for sustained evidence before changing grids.
+      const bool fill = std::abs(3 * best - 4 * tempo) < 7 &&
+                        (bestScore < .65 || lead < .82 * bestScore);
+      int required = lead > .12 ? 6 : faster ? 16 : 48;
+      if (fill)
+        required = std::max(32, required);
+      if (!locked || phaseSupported)
+        required = 4;
       if (votes < required)
         return;
       tempo = best;

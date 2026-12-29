@@ -519,6 +519,18 @@ struct Studio : QWidget {
   Accents previewEffects;
   QStackedWidget *views = nullptr;
   QPushButton *advanced = nullptr;
+  QPushButton *updateButton = nullptr;
+  QString availableVersion;
+  void updateCaption() {
+    updateButton->setText(uiText(availableVersion.isEmpty() ? "Check updates" : "Update app"));
+    updateButton->setToolTip(availableVersion.isEmpty() ? QString() : "BeatBuddy " + availableVersion);
+  }
+  void checkUpdates(bool silent = false) {
+    Updates::check(this, [this](QString version) {
+      availableVersion = version;
+      updateCaption();
+    }, silent);
+  }
   Hotkeys hotkeys;
   bool pausedLive = false;
   QPushButton *pauseButton = nullptr, *hideButton = nullptr;
@@ -592,7 +604,7 @@ struct Studio : QWidget {
         break;
       }
   }
-  void add() {
+  void add(bool focusNew = true) {
     auto *d = new Overlay(uid++);
     d->edit = [this](int id) { focus(id); };
     d->remove = [this](int id) { remove(id); };
@@ -618,7 +630,7 @@ struct Studio : QWidget {
     }
     dancers << d;
     refresh(dancers.size() - 1);
-    if (d->id)
+    if (d->id && focusNew)
       focus(d->id);
   }
   void selectSkin(const QString &name) {
@@ -785,6 +797,41 @@ struct Studio : QWidget {
     }
     highlight();
   }
+  void welcome() {
+    // A short, dismissible guide for the first import. No extra setup page.
+    auto *guide = new QWidget(&gallery);
+    guide->setObjectName("welcome");
+    auto *row = new QHBoxLayout(guide);
+    row->setContentsMargins(4, 0, 4, 0);
+    auto *tip = new QLabel;
+    tip->setWordWrap(true);
+    row->addWidget(tip, 1);
+    auto *next = new QPushButton;
+    auto *skip = new QPushButton(uiText("Skip"));
+    row->addWidget(next);
+    row->addWidget(skip);
+    static_cast<QVBoxLayout *>(gallery.layout())->insertWidget(1, guide);
+    auto showStep = [=, this](int step) {
+      if (step == 4) {
+        guide->hide();
+        guide->deleteLater();
+        return;
+      }
+      const QStringList tips = {uiText("Drag your dancer anywhere on the desktop."),
+          uiText("Pick a visualizer to move with the music."),
+          uiText("Choose a dance, then play music in any app."),
+          uiText("Adjust the colors and size of your effects.")};
+      tabs.setCurrentIndex(step);
+      tip->setText(tips.at(step));
+      next->setText(uiText(step == 3 ? "Done" : "Next"));
+      skip->setVisible(step != 3);
+    };
+    connect(next, &QPushButton::clicked, guide, [showStep, step=0]() mutable { showStep(++step); });
+    connect(skip, &QPushButton::clicked, guide, [showStep] { showStep(4); });
+    showStep(0);
+    guide->show();
+  }
+
   Studio() {
     auto *shell = new QVBoxLayout(this);
     shell->setContentsMargins(10, 8, 10, 8);
@@ -813,7 +860,15 @@ struct Studio : QWidget {
     advanced->setPalette(muted);
     advanced->setStyleSheet("QPushButton { background:transparent; border:none; color:palette(text); font-size:12px; padding:6px; }"
                             "QPushButton:hover,QPushButton:focus {background:rgba(128,128,128,0.12);border-radius:8px;}");
-    shell->addWidget(advanced);
+    auto *footer = new QHBoxLayout;
+    auto *installed = new QLabel("v" BEATBUDDY_VERSION);
+    installed->setObjectName("installedVersion");
+    installed->setStyleSheet("color:palette(text);font-size:11px;padding-left:6px;");
+    installed->setPalette(muted);
+    footer->addWidget(installed, 1);
+    footer->addWidget(advanced, 2);
+    footer->addStretch(1);
+    shell->addLayout(footer);
     connect(advanced, &QPushButton::clicked, this, &Studio::toggleAdvanced);
     auto *panel = new QVBoxLayout(&gallery);
     panel->setContentsMargins(8,2,8,4);
@@ -832,7 +887,7 @@ struct Studio : QWidget {
         "QToolButton {background:rgba(128,128,128,0.09); border:1px solid "
         "rgba(128,128,128,0.24); border-radius:10px;}"
         "QToolButton:hover {background:rgba(69,157,213,0.12);}"
-        "QToolButton:checked {border:2px solid "
+        "QToolButton:checked {color:palette(window-text);selection-color:palette(window-text);border:2px solid "
         "#459dd5;background:rgba(69,157,213,0.17);}");
     scroll->setWidget(page);
     panel->addWidget(scroll, 1);
@@ -1182,7 +1237,7 @@ struct Studio : QWidget {
     layout->addWidget(&status);
     layout->addStretch();
     r = row();
-    btn(r, "Check updates", [this] { Updates::check(this); });
+    updateButton = btn(r, "Check updates", [this] { checkUpdates(); });
     btn(r, "Hotkeys…", [this] { hotkeys.edit(this, *prefs); });
     btn(r, "Quit", [] { qApp->quit(); });
     refresh(0);
@@ -1236,6 +1291,7 @@ struct Studio : QWidget {
         caption();
       setWindowTitle(uiText("BeatBuddy · Settings"));
       refreshLayers();
+      updateCaption();
       tabs.setTabText(0, uiText("Characters"));
       tabs.setTabText(1, uiText("Visualizer"));
       tabs.setTabText(2, uiText("Dances"));
@@ -1434,7 +1490,8 @@ int main(int argc, char **argv) {
   auto args = app.arguments();
   if (args.value(1) == "--verify-update")
     return Updates::verifyInstalled(args.value(2)) ? 0 : 98;
-  const bool capture = args.value(1) == "--paint-qa";
+  const bool benchmark = args.value(1) == "--bench-qa";
+  const bool capture = benchmark || args.value(1) == "--paint-qa";
   bool test = capture || args.contains("--check");
   QTemporaryDir tmp;
   QSettings normal("BeatBuddy", "Native"),
@@ -1452,12 +1509,16 @@ int main(int argc, char **argv) {
     PaintAudit session;
     bool valid = false;
     const int style = args.value(5).toInt(&valid);
-    if (args.size() != 6 || !valid || style < 0 || style >= 12 ||
+    if (args.size() != (benchmark ? 8 : 6) || !valid || style < 0 || style >= 12 ||
         !loadPack(args[2]) || !cast.first().metal() ||
         !session.prepare(args[3], args[4]))
       return 80;
     prefs->setValue("dance", style);
-    prefs->setValue("fx", 0); // Measure only the dancer silhouette.
+    const int count = benchmark ? args[6].toInt() : 1;
+    const int budget = benchmark ? args[7].toInt(&valid) : 0;
+    if (!valid || budget < 0 || budget > 2 || count < 1 || count > 12) return 80;
+    prefs->setValue("performance", budget);
+    prefs->setValue("fx", benchmark ? 8 : 0);
     prefs->setValue("locked", true);
     prefs->setValue("idle", 1);
     Studio ui;
@@ -1467,13 +1528,25 @@ int main(int argc, char **argv) {
     d->place(d->screen()->availableGeometry().bottomRight() -
                  QPoint(d->width() + 40, d->height() + 40), d->screen());
     d->flash = 0;
-    ui.audit = d->audit = &session;
+    ui.audit = &session;
+    if (!benchmark) d->audit = &session;
+    for (int i = 1; i < count; ++i) ui.add(false);
+    for (auto *actor : ui.dancers) actor->flash = 0;
+    QElapsedTimer wall;
+    wall.start();
     session.clock.start();
     ui.primeDisplay();
     QTimer::singleShot(int(session.samples.size()/48), Qt::PreciseTimer, &ui, [&] {
       ui.frame.stop();
-      d->hide();
-      app.exit(session.save());
+      for (auto *actor : ui.dancers) actor->hide();
+      if (benchmark) {
+        QFile stats(session.folder.filePath("stats.json"));
+        QJsonObject row{{"dancers", count}, {"performance", budget},
+                        {"elapsedMs", wall.elapsed()}, {"ticks", session.updates},
+                        {"platform", app.platformName()}, {"audioBlocks", session.blocks}};
+        auto json = QJsonDocument(row).toJson();
+        app.exit(stats.open(QFile::WriteOnly) && stats.write(json) == json.size() ? 0 : 82);
+      } else app.exit(session.save());
     });
     return app.exec();
   }
@@ -1505,6 +1578,7 @@ int main(int argc, char **argv) {
     return 1;
 #endif
   }
+  const bool firstImport = cast.empty();
   while (cast.empty()) {
     auto source = QFileDialog::getOpenFileName(
         nullptr, uiText("Choose your first BeatBuddy character"), {},
@@ -1526,6 +1600,14 @@ int main(int argc, char **argv) {
       prefs->setValue("dance", index);
   }
   if (test) {
+    auto *version = ui.findChild<QLabel *>("installedVersion");
+    if (!version || version->text() != "v" BEATBUDDY_VERSION) return 129;
+    ui.availableVersion = "1.2.3";
+    ui.updateCaption();
+    if (ui.updateButton->text() != uiText("Update app")) return 130;
+    ui.availableVersion.clear();
+    ui.updateCaption();
+    if (ui.updateButton->text() != uiText("Check updates")) return 131;
     auto *onLaunch = ui.findChild<QCheckBox *>("autoListen");
     if (!onLaunch || !onLaunch->isChecked()) return 124;
     int taps = 0, files = 0;
@@ -2230,6 +2312,17 @@ int main(int argc, char **argv) {
     }
     if (ui.tray.icon().isNull() || ui.width() != compact)
       return 15;
+    ui.welcome();
+    auto *guide = ui.findChild<QWidget *>("welcome");
+    if (!guide || guide->isHidden()) return 132;
+    auto actionsGuide = guide->findChildren<QPushButton *>();
+    if (actionsGuide.size() != 2) return 133;
+    for (int step = 1; step <= 4; ++step) {
+      actionsGuide.first()->click();
+      if (step < 4 && ui.pageIndex != step) return 134;
+    }
+    if (!guide->isHidden()) return 135;
+    ui.tabs.setCurrentIndex(0);
     // Route real Qt events through a label, including wheel input while moving.
     {
       Compass strip;
@@ -2295,6 +2388,24 @@ int main(int argc, char **argv) {
     auto *subject = ui.current();
     subject->tick();
     if (!subject->capture) return 103;
+    // Test capture output on CI even when the package contains no characters.
+    {
+      auto *obs = subject->capture.get();
+      QImage fixture(42,36,QImage::Format_ARGB32_Premultiplied);
+      fixture.fill(Qt::transparent);
+      QPainter mark(&fixture);
+      mark.fillRect(16,12,10,12,Qt::red);
+      mark.end();
+      obs->frame = fixture;
+      for (bool green : {false, true, false}) {
+        obs->green = green;
+        auto image = obs->grab().toImage();
+        if (image.isNull() || image.pixelColor(image.rect().center()) != QColor(Qt::red) ||
+            (green ? image.pixelColor(1,1) != QColor(Qt::green)
+                   : image.pixelColor(1,1).alpha() != 0))
+          return 136;
+      }
+    }
     // A note already in flight stays on the same path through a turn.
     {
       Accents test;
@@ -2369,8 +2480,15 @@ int main(int argc, char **argv) {
     });
   } else {
     ui.hotkeys.start(&ui, *prefs, [&ui](int action) { ui.handleHotkey(action); });
+    if (firstImport) ui.welcome();
     ui.tray.show();
     ui.show();
+    if (!args.contains("--check-live")) {
+      QTimer::singleShot(2500, &ui, [&ui] { ui.checkUpdates(true); });
+      auto *daily = new QTimer(&ui);
+      QObject::connect(daily, &QTimer::timeout, &ui, [&ui] { ui.checkUpdates(true); });
+      daily->start(std::chrono::hours(24));
+    }
     startAudio(args, [&](const QString &path) { ui.open(path); }, [&] { ui.listen(); });
 #ifdef Q_OS_MACOS
     if (args.contains("--check-live")) {

@@ -114,6 +114,53 @@ int main() {
     }
   }
 
+  // A 200 BPM upper layer over a 133 1/3 BPM kick can pass the fast
+  // tempo checks. The stronger bass phase must still win.
+  Pulse triplets;
+  for (int i = 0; i < 1400; ++i) {
+    auto transient = [i](double bpm) {
+      const double offset = std::remainder(i * bpm / 3000, 1.) * 3000 / bpm;
+      return std::exp(-offset * offset);
+    };
+    const double kick = transient(200. / 1.5);
+    const double hat = i < 350 ? 0. : transient(200.);
+    triplets.advance(.1 * (kick + 1.12 * hat), .1 * (kick + .15 * hat));
+    if (i >= 350 && std::abs(triplets.bpm() - 200. / 1.5) > 2)
+      return 15;
+  }
+
+  // A short fill at 4:3 tempo should not change the clock. A lasting
+  // change to the very same faster rhythm must still be accepted.
+  for (int bpm : {120, 126, 132}) {
+    Pulse fill;
+    for (int i = 0; i < 1400; ++i) {
+      const bool fast = (i >= 400 && i < 620) || i >= 900;
+      const double rate = fast ? bpm * 4. / 3 : bpm;
+      const double offset = std::remainder(i * rate / 3000, 1.) * 3000 / rate;
+      const double onset = .1 * std::exp(-offset * offset);
+      fill.advance(onset, onset);
+      if (i >= 300 && i < 900 && std::abs(fill.bpm() - bpm) > 2)
+        return 12;
+    }
+    if (std::abs(fill.bpm() - bpm * 4. / 3) > 2)
+      return 13;
+  }
+
+  // The drummer returns slightly faster after seven seconds of
+  // irregular attacks. Reacquire within 2.5 s while older votes fade.
+  Pulse drift;
+  double phase = 0;
+  for (int i = 0; i <= 775; ++i) {
+    phase += (i < 650 ? 140. : 146.) / 3000;
+    const double offset = std::remainder(phase, 1.) * 21;
+    const double attack = i > 300 && i < 650
+                              ? .04 * ((i * 37 + i * i * 43) % 997) / 997.
+                              : .1 * std::exp(-offset * offset);
+    drift.advance(attack, attack);
+  }
+  if (std::abs(drift.bpm() - 146) > 2)
+    return 14;
+
   // Enter a fast passage mid-pattern. Layer a competing 3:2 rhythm
   // and an accent every other beat over the stronger kick grid.
   for (int offset = 0; offset < 6; ++offset) {
