@@ -258,6 +258,9 @@ struct Overlay : QWidget {
   void tick() {
     bool visible = !setting("hidden") && (rhythm.active || setting("idle") ||
                                           flash > seconds() || drag);
+    // Cocoa can repaint synchronously while hiding. Clear the capture
+    // after that last paint so the hidden dancer cannot linger in OBS.
+    if (!visible && isVisible()) hide();
     if (selected && setting("obs") && !audit) {
       if (!capture) {
         capture = std::make_unique<CaptureWindow>();
@@ -270,9 +273,8 @@ struct Overlay : QWidget {
       }
       if (!capture->isVisible()) capture->show();
     } else if (capture) capture.reset();
+    if (visible && !isVisible()) show();
     if (!rhythm.active) accents.reset();
-    if (visible != isVisible())
-      setVisible(visible);
     if (locked && selected)
       reminder(QCursor::pos(), seconds());
     if (!rhythm.active) {
@@ -397,6 +399,17 @@ struct Overlay : QWidget {
     }
   }
 };
+// Use the same platform label and arrow geometry as the other fields.
+class AccentPicker final : public QComboBox {
+public:
+  QMenu *choices = new QMenu(this);
+  void showPopup() override {
+    choices->setMinimumWidth(width());
+    choices->exec(mapToGlobal(QPoint(0, height())));
+    hidePopup();
+  }
+};
+
 struct Studio : QWidget {
   PaintAudit *audit = nullptr;
   Plan plan;
@@ -996,12 +1009,11 @@ struct Studio : QWidget {
       const int old = setting("accent");
       prefs->setValue("accentMask", old >= 1 && old <= 8 && old != 6 ? 1 << old : 0);
     }
-    auto *layers = btn(field("Accents"), "", []{});
+    auto *layers = new AccentPicker;
     layers->setObjectName("accent");
-    layers->setStyleSheet("QPushButton {text-align:left;padding-left:10px;}"
-                          "QPushButton::menu-indicator {width:12px;height:12px;right:6px;}");
-    auto *layerMenu = new QMenu(layers);
-    layers->setMenu(layerMenu);
+    layers->addItem(QString());
+    field("Accents")->addWidget(layers, 1);
+    auto *layerMenu = layers->choices;
     const QStringList names{"Off", "Musical notes", "Foot ripples", "Afterimage",
                             "Bass shockwave", "Lightning", "", "Neon outline", "Disco floor"};
     auto refreshLayers = [layers, layerMenu, names] {
@@ -1013,7 +1025,7 @@ struct Studio : QWidget {
         action->setChecked(i ? (mask & (1 << i)) != 0 : !mask);
         if (i && action->isChecked()) chosen << action->text();
       }
-      layers->setText(chosen.isEmpty() ? uiText("Off") : chosen.size()==1 ?
+      layers->setItemText(0, chosen.isEmpty() ? uiText("Off") : chosen.size()==1 ?
                       chosen.first() : uiText("%1 active").arg(chosen.size()));
       layers->setToolTip(chosen.join(", "));
     };
@@ -1186,7 +1198,7 @@ struct Studio : QWidget {
     for (auto *action : menu.actions())
       bindText(action);
     for (auto *combo : settings->findChildren<QComboBox *>() + appearance.findChildren<QComboBox *>()) {
-      if (combo == &target)
+      if (combo == &target || combo == layers)
         continue;
       for (int i = 0; i < combo->count(); ++i)
         captions.append([combo, i, key = combo->itemText(i)] {
@@ -2148,7 +2160,7 @@ int main(int argc, char **argv) {
     ui.cards.first()->click();
     ui.tabs.setCurrentIndex(Studio::Appearance);
     if (!ui.cards.isEmpty() || ui.appearance.isHidden() || !ui.cardScroll->isHidden() ||
-        !ui.findChild<QPushButton *>("accent"))
+        !ui.findChild<QComboBox *>("accent"))
       return 101;
     ui.advanced->click();
     if (!ui.gallery.isHidden() || !ui.findChild<QComboBox *>("performance") ||
@@ -2195,7 +2207,7 @@ int main(int argc, char **argv) {
       if (flight==blank || render(4.25,35,-1)!=flight || render(4.6,35,-1)==flight)
         return 113;
     }
-    auto actions = ui.findChild<QPushButton *>("accent")->menu()->actions();
+    auto actions = ui.findChild<QComboBox *>("accent")->findChild<QMenu *>()->actions();
     if (actions.size()!=8) return 110;
     actions.first()->trigger();
     for (int i = 1; i < actions.size(); ++i) {
