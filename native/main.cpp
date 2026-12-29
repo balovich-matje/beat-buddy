@@ -3,7 +3,7 @@
 #include "plan.h"
 #include "paint_audit.h"
 #include "hotkeys.h"
-#include <QtNetwork>
+#include "update.h"
 #include <iostream>
 #include <optional>
 
@@ -1042,24 +1042,7 @@ struct Studio : QWidget {
     layout->addWidget(&status);
     layout->addStretch();
     r = row();
-    btn(r, "Check updates", [this] {
-      auto *net = new QNetworkAccessManager(this);
-      auto *reply = net->get(
-          QNetworkRequest(QUrl("https://api.github.com/repos/balovich-matje/"
-                               "beat-buddy/releases/latest")));
-      connect(reply, &QNetworkReply::finished, this, [=, this] {
-        auto tag =
-            QJsonDocument::fromJson(reply->readAll())["tag_name"].toString();
-        if (tag.startsWith('v'))
-          tag.remove(0, 1);
-        status.setText(tag.isEmpty() ? uiText("No release available")
-                                     : (uiText("Latest: ") + tag));
-        if (QVersionNumber::fromString(tag) > QVersionNumber(0, 13, 0))
-          QDesktopServices::openUrl(QUrl(
-              "https://github.com/balovich-matje/beat-buddy/releases/latest"));
-        net->deleteLater();
-      });
-    });
+    btn(r, "Check updates", [this] { Updates::check(this); });
     btn(r, "Hotkeys…", [this] { hotkeys.edit(this, *prefs); });
     btn(r, "Quit", [] { qApp->quit(); });
     refresh(0);
@@ -1248,6 +1231,8 @@ int main(int argc, char **argv) {
   app.setQuitOnLastWindowClosed(false);
   timer.start();
   auto args = app.arguments();
+  if (args.value(1) == "--verify-update")
+    return Updates::verifyInstalled(args.value(2)) ? 0 : 98;
   const bool capture = args.value(1) == "--paint-qa";
   bool test = capture || args.contains("--check");
   QTemporaryDir tmp;
@@ -1255,6 +1240,8 @@ int main(int argc, char **argv) {
       temp(tmp.filePath("test.ini"), QSettings::IniFormat);
   prefs = test ? &temp : &normal;
   russianUi = useRussian(setting("language"));
+  if (args.value(1) == "--update-failed")
+    QMessageBox::warning(nullptr, "BeatBuddy", uiText("The update failed. Your previous version was restored."));
   auto base = app.applicationDirPath();
 #ifdef Q_OS_MACOS
   base += "/../Resources";

@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022, ubuntu-24.04]
+        os: [windows-2022, ubuntu-24.04, macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 25
     env:
@@ -35,7 +35,13 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y patchelf libx11-dev libgl1-mesa-dev libxkbcommon-x11-0 libxcb-cursor0 libxcb-icccm4 libxcb-keysyms1 libxcb-shape0 libxcb-xinerama0 libpulse0 libegl1 libxkbcommon-dev libasound2t64
-      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBEATBUDDY_BUNDLE_ART=OFF
+      - run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DBEATBUDDY_BUNDLE_ART=OFF -DBEATBUDDY_PORTABLE_UPDATE=ON
+      - name: Read staged update version
+        shell: bash
+        run: |
+          version=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' build/CMakeCache.txt | tr -d '\r')
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "PACKAGE_VERSION=$version" >> "$GITHUB_ENV"
       - run: cmake --build build --config Release --parallel 3
       - run: ctest --test-dir build -C Release --output-on-failure
       - name: Package Windows
@@ -47,11 +53,20 @@ jobs:
           windeployqt --release --compiler-runtime --no-translations BeatBuddy/BeatBuddy.exe
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item README.md,LICENSE BeatBuddy/
+          Set-Content BeatBuddy/.beatbuddy-portable 'BeatBuddy-v1' -Encoding ascii -NoNewline
+          & "$env:SystemRoot\System32\tar.exe" -acf BeatBuddy-Windows-x64.zip BeatBuddy
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory verify
+          & "$env:SystemRoot\System32\tar.exe" -xf BeatBuddy-Windows-x64.zip -C verify
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-Content verify/BeatBuddy/.beatbuddy-portable -Raw) -cne 'BeatBuddy-v1') { throw 'Invalid portable marker' }
+          if (!(Test-Path verify/BeatBuddy/tls/qschannelbackend.dll)) { throw 'Missing TLS backend' }
           $env:QT_QPA_PLATFORM='windows'
           $env:PATH="$env:SystemRoot\System32;$env:SystemRoot"
-          $result = Start-Process ./BeatBuddy/BeatBuddy.exe -ArgumentList '--check' -Wait -PassThru
+          $result = Start-Process ./verify/BeatBuddy/BeatBuddy.exe -ArgumentList '--check' -Wait -PassThru
           if ($result.ExitCode) { exit $result.ExitCode }
-          Compress-Archive BeatBuddy BeatBuddy-Windows-x64.zip
+          $result = Start-Process ./verify/BeatBuddy/BeatBuddy.exe -ArgumentList '--verify-update',$env:PACKAGE_VERSION -Wait -PassThru
+          if ($result.ExitCode) { exit $result.ExitCode }
       - name: Package Linux
         if: runner.os == 'Linux'
         run: |
@@ -64,11 +79,37 @@ jobs:
           find "$QT_ROOT_DIR/lib" -maxdepth 1 -name 'lib*.so*' ! -name 'libQt*' -exec cp -a {} BeatBuddy/lib/ \;
           printf '[Paths]\nPlugins=plugins\nLibraries=lib\n' > BeatBuddy/qt.conf
           patchelf --set-rpath '$ORIGIN/lib' BeatBuddy/BeatBuddy
-          env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH BeatBuddy/BeatBuddy --check
+          printf 'BeatBuddy-v1' > BeatBuddy/.beatbuddy-portable
           tar czf BeatBuddy-Linux-x64.tar.gz BeatBuddy
+          mkdir verify
+          tar xzf BeatBuddy-Linux-x64.tar.gz -C verify
+          cmp BeatBuddy/.beatbuddy-portable verify/BeatBuddy/.beatbuddy-portable
+          test -f verify/BeatBuddy/plugins/tls/libqopensslbackend.so
+          env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH verify/BeatBuddy/BeatBuddy --check
+          env -u LD_LIBRARY_PATH -u QT_PLUGIN_PATH verify/BeatBuddy/BeatBuddy --verify-update "$PACKAGE_VERSION"
+      - name: Package macOS
+        if: runner.os == 'macOS'
+        run: |
+          case "$(uname -m)" in
+            x86_64) arch=x64 ;;
+            arm64) arch=arm64 ;;
+            *) exit 1 ;;
+          esac
+          archive="BeatBuddy-macOS-$arch.zip"
+          app=build/BeatBuddy.app
+          mkdir -p "$app/Contents/Resources"
+          cp README.md LICENSE "$app/Contents/Resources/"
+          macdeployqt "$app" -no-strip
+          ditto -c -k --keepParent --norsrc "$app" "$archive"
+          ditto -x -k "$archive" verify
+          app=verify/BeatBuddy.app
+          codesign --verify --deep --strict "$app"
+          test -f "$app/Contents/PlugIns/tls/libqsecuretransportbackend.dylib"
+          env -u DYLD_FRAMEWORK_PATH -u DYLD_LIBRARY_PATH -u QT_PLUGIN_PATH QT_QPA_PLATFORM=cocoa "$app/Contents/MacOS/BeatBuddy" --check
+          env -u DYLD_FRAMEWORK_PATH -u DYLD_LIBRARY_PATH -u QT_PLUGIN_PATH QT_QPA_PLATFORM=cocoa "$app/Contents/MacOS/BeatBuddy" --verify-update "$PACKAGE_VERSION"
       - uses: actions/upload-artifact@v4
         with:
-          name: BeatBuddy-${{ runner.os }}
+          name: BeatBuddy-${{ runner.os }}${{ runner.os == 'macOS' && format('-{0}', runner.arch) || '' }}
           path: |
             BeatBuddy-*.zip
             BeatBuddy-*.tar.gz

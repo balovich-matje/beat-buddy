@@ -4,6 +4,23 @@ Use C++20, CMake and Qt 6.8+ Widgets, Network and Multimedia. `cmake -S . -B bui
 
 Build in a fresh directory. The default build contains no character assets. Use -DBEATBUDDY_BUNDLE_ART=ON only for private previews. Select styles from the Dances tab. Run the application from the build directory and import your own character pack.
 
+## Portable release builds
+
+The desktop workflow opts into the in-app installer with `-DBEATBUDDY_PORTABLE_UPDATE=ON`. Keep it off for developer previews, Steam and package-manager builds. An older release with a browser-only update button needs one manual upgrade to a build with the installer.
+
+On Windows and Linux extract the entire `BeatBuddy` directory, including its hidden `.beatbuddy-portable` marker, into a location writable by the current user. Keep personal files and linked character folders outside this directory. On macOS install the complete `BeatBuddy.app` bundle in a writable location. The CI bundle uses ad hoc signing. For public Mac distribution, arrange Developer ID signing and notarization before creating the final archive.
+
+After release approval, attach the inner archives to the matching stable GitHub release. Keep their original names and top-level directories.
+
+| Asset | Root |
+| --- | --- |
+| `BeatBuddy-Windows-x64.zip` | `BeatBuddy/` |
+| `BeatBuddy-Linux-x64.tar.gz` | `BeatBuddy/` |
+| `BeatBuddy-macOS-arm64.zip` | `BeatBuddy.app/` |
+| `BeatBuddy-macOS-x64.zip` | `BeatBuddy.app/` |
+
+Verify the SHA-256 of each final archive against the corresponding GitHub release asset's `digest` before publishing. The installer relies on GitHub release metadata over HTTPS. A digest checks file integrity and cannot protect against a compromised publisher account.
+
 ## Optional footwork
 
 A skin may add a `footwork` array of 32, 48, 64, 80, 96, 112 or 128 relative transparent PNG paths alongside `frames`. Use the same scale and foot line as the base poses. The first 16 provide running man, heel/toe, kicks and turn poses in groups of four. The next 16 provide eight groove poses, four turn views and four back-kick transitions. The extended set adds 16 Jumpstyle frames in four groups of four for crossover kicks, heel taps, scissors and turning kicks. See `footwork.h` for sequence order and mirroring. The extra frames enable Jumpstyle in place of Jump for that skin. Dab keeps its own sequence. Skins without the array retain the original routines.
