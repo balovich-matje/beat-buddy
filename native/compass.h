@@ -9,6 +9,10 @@ class Compass final : public QWidget {
   class Label final : public QAbstractButton {
   public:
     using QAbstractButton::QAbstractButton;
+    // Let the strip handle clicks and drags. Keyboard activation stays native.
+    void mousePressEvent(QMouseEvent *e) override { e->ignore(); }
+    void mouseMoveEvent(QMouseEvent *e) override { e->ignore(); }
+    void mouseReleaseEvent(QMouseEvent *e) override { e->ignore(); }
     double distance = 0, shift = 0;
     void paintEvent(QPaintEvent *) override {
       QPainter p(this);
@@ -40,6 +44,9 @@ class Compass final : public QWidget {
   int active = 0;
   int wheelTravel = 0;
   QElapsedTimer wheelTimer;
+  bool pressed = false, dragging = false;
+  double startX = 0, origin = 0;
+  Label *pressedLabel = nullptr;
 
   void arrange() {
     const double step = width() / 3.;
@@ -57,18 +64,67 @@ class Compass final : public QWidget {
     }
   }
   void resizeEvent(QResizeEvent *) override { arrange(); }
+  // The moving labels fill the strip. Track the pointer in the strip's
+  // coordinates so moving a label never changes the drag distance.
+  bool eventFilter(QObject *watched, QEvent *event) override {
+    if (event->type() == QEvent::Wheel) {
+      wheelEvent(static_cast<QWheelEvent *>(event));
+      return true;
+    }
+    return QWidget::eventFilter(watched, event);
+  }
+  void mousePressEvent(QMouseEvent *e) override {
+    if (e->button() != Qt::LeftButton) return;
+    pressed = true;
+    dragging = false;
+    startX = e->position().x();
+    pressedLabel = static_cast<Label *>(childAt(e->pos()));
+    wheelTravel = 0;
+  }
+  void mouseMoveEvent(QMouseEvent *e) override {
+    if (!pressed || !(e->buttons() & Qt::LeftButton)) return;
+    const double dx = e->position().x() - startX;
+    if (!dragging) {
+      if (std::abs(dx) < QApplication::startDragDistance()) return;
+      dragging = true;
+      motion.stop();
+      origin = position;
+    }
+    position = origin - dx / (width() / 3.);
+    arrange();
+  }
+  void mouseReleaseEvent(QMouseEvent *e) override {
+    if (!pressed || e->button() != Qt::LeftButton) return;
+    pressed = false;
+    if (dragging) {
+      dragging = false;
+      const double travel = position - origin;
+      int target = qRound(position);
+      if (std::abs(travel) >= .25 && std::abs(travel) < .5)
+        target = qRound(origin) + (travel > 0 ? 1 : -1);
+      setCurrentIndex((target % 4 + 4) % 4);
+    } else if (pressedLabel && pressedLabel == childAt(e->pos())) {
+      pressedLabel->click();
+    }
+  }
   void wheelEvent(QWheelEvent *event) override {
-    if (!wheelTimer.isValid() || wheelTimer.elapsed() > 180)
+    event->accept();
+    if (pressed || event->phase() == Qt::ScrollMomentum) return;
+    if (!wheelTimer.isValid() || wheelTimer.elapsed() > 180 ||
+        event->phase() == Qt::ScrollBegin)
       wheelTravel = 0;
     wheelTimer.restart();
     const bool pixels = !event->pixelDelta().isNull();
     const auto d = pixels ? event->pixelDelta() : event->angleDelta();
-    wheelTravel += std::abs(d.x()) > std::abs(d.y()) ? d.x() : d.y();
-    if (std::abs(wheelTravel) >= (pixels ? 64 : 120) && motion.state() != QAbstractAnimation::Running) {
-      setCurrentIndex((active + (wheelTravel < 0 ? 1 : 3)) % 4);
+    const int delta = std::abs(d.x()) > std::abs(d.y()) ? d.x() : d.y();
+    if ((delta < 0 && wheelTravel > 0) || (delta > 0 && wheelTravel < 0))
       wheelTravel = 0;
+    wheelTravel += delta;
+    if (std::abs(wheelTravel) >= (pixels ? 64 : 120)) {
+      const int direction = wheelTravel < 0 ? 1 : -1;
+      wheelTravel = 0;
+      setCurrentIndex((active + direction + 4) % 4);
     }
-    event->accept();
   }
 public:
   std::function<void(int)> changed;
@@ -76,6 +132,7 @@ public:
     setFixedHeight(50);
     for (int i = 0; i < 4; ++i) {
       auto *b = buttons[i] = new Label(this);
+      b->installEventFilter(this);
       b->setCheckable(true);
       b->setChecked(i == active);
       b->setCursor(Qt::PointingHandCursor);
@@ -100,9 +157,11 @@ public:
   QString tabText(int i) const { return buttons[i]->text(); }
   void setCurrentIndex(int i) {
     buttons[i]->setChecked(true);
-    if (active == i)
+    const bool switched = active != i;
+    if (!switched && (motion.state() == QAbstractAnimation::Running ||
+                      std::abs(std::remainder(i - position, 4.)) < 1e-6))
       return;
-    buttons[active]->setChecked(false);
+    if (switched) buttons[active]->setChecked(false);
     active = i;
     motion.stop();
     if (isVisible()) {
@@ -114,7 +173,7 @@ public:
       position = i;
       arrange();
     }
-    if (!signalsBlocked() && changed)
+    if (switched && !signalsBlocked() && changed)
       changed(i);
   }
 };

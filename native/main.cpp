@@ -218,15 +218,27 @@ struct Overlay : QWidget {
     hover = !locked;
     update();
   }
+  void retainToolbar(QPoint local) {
+    hover = hover && !locked && rect().contains(local);
+  }
   void leaveEvent(QEvent *) override {
+#ifdef Q_OS_WIN
+    // Windows sends Leave over zero-alpha pixels in a layered window.
+    // A second Leave may never arrive, so tick also checks the bounds.
+    retainToolbar(mapFromGlobal(QCursor::pos()));
+#else
     hover = false;
+#endif
     update();
   }
+  QRect toolbar() const { return QRect(0, 0, width(), 25); }
+  QRect hideButton() const { return QRect(0, 0, width()/3, toolbar().height()); }
+  bool toolbarVisible() const { return !locked && (hover || seconds() < flash); }
   void mousePressEvent(QMouseEvent *e) override {
     if (locked)
       return;
-    if (e->position().y() < 25) {
-      if (e->position().x() < width() / 3)
+    if (toolbarVisible() && toolbar().contains(e->pos())) {
+      if (hideButton().contains(e->pos()))
         remove(id);
       else
         edit(id);
@@ -260,6 +272,10 @@ struct Overlay : QWidget {
                                           flash > seconds() || drag);
     // Cocoa can repaint synchronously while hiding. Clear the capture
     // after that last paint so the hidden dancer cannot linger in OBS.
+    if (!visible) hover = false;
+#ifdef Q_OS_WIN
+    if (hover) retainToolbar(mapFromGlobal(QCursor::pos()));
+#endif
     if (!visible && isVisible()) hide();
     if (selected && setting("obs") && !audit) {
       if (!capture) {
@@ -380,14 +396,22 @@ struct Overlay : QWidget {
       p.setPen(QPen(Qt::cyan, 3));
       p.drawRoundedRect(rect().adjusted(2, 2, -2, -2), 12, 12);
     }
-    if (!locked && (hover || now < flash)) {
+    if (toolbarVisible()) {
       p.setPen(Qt::NoPen);
       p.setBrush(QColor(20, 22, 36, 220));
-      p.drawRoundedRect(0, 0, width(), 25, 8, 8);
+      p.drawRoundedRect(toolbar(), 8, 8);
       p.setPen(Qt::white);
-      p.drawText(0, 0, width(), 25, Qt::AlignCenter,
-                 (id ? QString("×") : QString(uiText("Hide"))) + "    " + role() +
-                     "    Options");
+      const auto left = hideButton();
+      const auto right = toolbar().adjusted(left.width(), 0, 0, 0);
+      const QString options = uiText("Options");
+      p.drawText(left, Qt::AlignCenter, id ? QString("×") : QString(uiText("Hide")));
+      if (p.fontMetrics().horizontalAdvance(options) + 6 <= left.width() &&
+          p.fontMetrics().horizontalAdvance(role()) + 6 <= left.width()) {
+        p.drawText(left.translated(left.width(), 0), Qt::AlignCenter, role());
+        p.drawText(left.translated(right.width(), 0), Qt::AlignCenter, options);
+      } else {
+        p.drawText(right, Qt::AlignCenter, options);
+      }
     }
     if (audit) {
       p.end();
@@ -2179,6 +2203,64 @@ int main(int argc, char **argv) {
     }
     if (ui.tray.icon().isNull() || ui.width() != compact)
       return 15;
+    // Route real Qt events through a label, including wheel input while moving.
+    {
+      Compass strip;
+      strip.resize(420, 50);
+      strip.show();
+      int page = 0;
+      strip.changed = [&](int i) { page = i; };
+      auto *label = strip.childAt(210, 25);
+      if (!label) return 120;
+      auto wheel = [&](QPoint pixels, QPoint angles) {
+        QWheelEvent e({70,25}, label->mapToGlobal(QPoint(70,25)), pixels, angles,
+                      Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+        QApplication::sendEvent(label, &e);
+      };
+      wheel({}, {0,-120});
+      if (page != 1) return 121;
+      wheel({70,0}, {});
+      if (page != 0) return 122;
+      auto mouse = [&](QEvent::Type type, int x) {
+        QPoint pt = label->mapFrom(&strip, QPoint(x,25));
+        QMouseEvent e(type, pt, label->mapToGlobal(pt),
+                      type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                      type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton,
+                      Qt::NoModifier);
+        QApplication::sendEvent(label, &e);
+      };
+      mouse(QEvent::MouseButtonPress, 210);
+      mouse(QEvent::MouseMove, 320);
+      mouse(QEvent::MouseButtonRelease, 320);
+      if (page != 3) return 123;
+    }
+    // Cross the transparent gap above a moving dancer, then click each label.
+    {
+      Overlay probe(0);
+      probe.setFixedSize(252, 216);
+      probe.locked = false;
+      probe.hover = true;
+      probe.retainToolbar({120, 35});
+      if (!probe.toolbarVisible()) return 115;
+      int action = 0;
+      probe.remove = [&](int) { action = 1; };
+      probe.edit = [&](int) { action = 2; };
+      auto click = [&](int x) {
+        QPointF pt(x, 12);
+        QMouseEvent press(QEvent::MouseButtonPress, pt, pt, Qt::LeftButton,
+                          Qt::LeftButton, Qt::NoModifier);
+        probe.mousePressEvent(&press);
+      };
+      click(42);
+      if (action != 1) return 116;
+      click(210);
+      if (action != 2) return 117;
+      probe.retainToolbar({120, -1});
+      if (probe.toolbarVisible()) return 118;
+      probe.locked = true;
+      click(42);
+      if (action != 2) return 119;
+    }
     // Render the clean capture path independently of a running OBS instance.
     prefs->setValue("obs", 1);
     rhythm.active = rhythm.drop = true;
