@@ -74,6 +74,24 @@ int main() {
       return 9;
   }
 
+  // Enter a fast passage mid-pattern. Layer a competing 3:2 rhythm
+  // and an accent every other beat over the stronger kick grid.
+  for (int offset = 0; offset < 6; ++offset) {
+    Pulse midSong;
+    for (int i = 0; i < 400; ++i) {
+      double beat = (i + offset) * 195. / 3000;
+      auto transient = [](double phase) {
+        double t = std::remainder(phase, 1.) * 3000 / 195;
+        return std::exp(-t * t);
+      };
+      double level = .1 * (transient(beat) + .9 * transient(beat * 2 / 3) +
+                           .4 * transient(beat / 2));
+      midSong.advance(level, level);
+    }
+    if (std::abs(midSong.bpm() - 195) > 3)
+      return 10;
+  }
+
   // 96 ms audio batches, a 60-ish Hz display and the fastest supported
   // tempo. Every direction change should follow a release pose.
   LiveBeatDisplay display;

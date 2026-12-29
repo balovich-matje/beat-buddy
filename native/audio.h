@@ -257,7 +257,12 @@ public:
       midPower = 0;
       double attack =
           std::max(0., mid - prevMid) + .22 * std::max(0., sub - prevLow);
-      double accent = .4 * attack + std::max(0., rms - prevLow * prevLow);
+      // The midrange attack scales with sqrt(gain), while bass grows
+      // linearly. Partially restore its phase vote at quiet levels.
+      const double bassGain =
+          std::sqrt(.05 / std::clamp(mixPeak, .0125, .05));
+      double accent =
+          .4 * attack + bassGain * std::max(0., rms - prevLow * prevLow);
       prevMid = mid;
       prevLow = sub;
       double peak = 0;
@@ -280,7 +285,7 @@ public:
       // Compressed fast kicks can stay dense through a volume change
       // while the long-term peak is still calibrated to the old level.
       if (state.bpm > 180 && mix > .003 && drive > .48 * mix &&
-          bassSquares / 50 > 1.04 * drive * drive)
+          bassSquares / 50 > (drive > .55 * mix ? 1.012 : 1.04) * drive * drive)
         state.bassPulse = true;
       state.drop =
           clock - impact < 240 / state.bpm && state.motion == Motion::Dance;

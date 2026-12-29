@@ -11,7 +11,10 @@ struct ShuffleClock {
     const int halfBeat = int(phase * 2);
     double dt = now - last;
     if (last < 0 || dt > .3 || beat < previous - 2) {
-      phase = beat;
+      // Do not flash the tail of the previous drawing on startup.
+      // The audio clock may land a fraction below a subdivision.
+      const double next = std::min(std::ceil(beat*2)/2, std::ceil(beat*3)/3);
+      phase = next - beat < .045 ? next : beat;
       motion = music.motion;
       rate = 1.65;
     } else if (dt > 0 && music.bpm > 180) {
@@ -201,7 +204,7 @@ inline Step shuffle(const Beat &music) {
                               {89, 90, 79, 80, 81, 88, 89, 80},
                               {217, 218, 216, 210, 207, 208, 209, 210}};
   constexpr int soft[] = {215, 216, 218, 215};
-  const int pose = slot < 4          ? entry[row][slot]
+  int pose = slot < 4          ? entry[row][slot]
                    : slot >= 12      ? exit[row][slot - 12]
                    : quiet && !glide ? soft[slot % 4]
                                      : steps[row][slot - 4];
@@ -212,24 +215,27 @@ inline Step shuffle(const Beat &music) {
   constexpr double reach = 94 * .9 / 512;
   double slide = reach * (2 * ease(local / 8) - 1);
   if (glide) {
-    slide = reach * std::clamp((local - 4) / 2, -1., 1.);
-    // Ease toe corrections across each drawing boundary. The two
-    // support points exchange roles halfway through the four-beat glide.
-    auto planted = [row, reach](int key) {
-      if (key < 0 || key >= 8)
+    // Use the intermediate sole views on both legs. Neither weight
+    // transfer now skips from a central toe straight to full extension.
+    constexpr int contacts[] = {207, 208, 209, 218, 216, 210,
+                                217, 208, 209, 218, 216, 210};
+    constexpr double toes[] = {48, 28, 9, -9, -25, -46, 42, 28, 9, -9, -25, -46};
+    const double position = (local - 2) * 3;
+    const int start = row == 3 ? 6 : 0;
+    if (position >= 0 && position < 12)
+      pose = contacts[(int(position) + start) % 12];
+    auto planted = [&](int key) {
+      if (key < 0 || key >= 12)
         return key < 0 ? -reach : reach;
-      constexpr double toe[] = {48, 28, 9, -46, 42, -9, -25, -46};
-      const int contact = (key + (row == 3 ? 4 : 0)) % 8;
-      const double anchor = key < 4 ? -reach / 2 : reach / 2;
-      // Keep each plant inside its half of the stride. Otherwise two
-      // long steps overlap and briefly pull the body backwards.
-      return anchor + std::clamp(-toe[contact] * .9 / 512, -reach / 2, reach / 2);
+      const double anchor = key < 6 ? -reach / 2 : reach / 2;
+      const double toe = toes[(key + start) % 12];
+      return anchor + std::clamp(-toe * .9 / 512, -reach / 2, reach / 2);
     };
-    const double position = (local - 2) * 2;
+    // Carry the pelvis through each exchange. Keep most travel close to
+    // the pose switch, with a short plateau while the toe bears weight.
     const int next = int(std::round(position));
-    const double blend = ease(std::clamp((position - next) * 1.6 + .5, 0., 1.));
-    slide = .12 * slide + .88 * ((1 - blend) * planted(next - 1) +
-                                blend * planted(next));
+    const double blend = ease(std::clamp((position - next) * 2.3 + .5, 0., 1.));
+    slide = (1 - blend) * planted(next - 1) + blend * planted(next);
   }
   const double lift = glide ? 0.
                             : (quiet        ? .004
@@ -323,16 +329,24 @@ inline Step jumpTricks(const Beat &music, const JumpIntensity &jump) {
     else if (pose == 275 && row[1] == 219) pose = 246;
     else if (pose == 279 && row[1] == 293) pose = 292;
   }
-  const bool aerial = pose >= 291 && pose <= 293;
+  // Crouched airborne drawings already shorten the silhouette by
+  // 20-25 atlas pixels. Register the crown, then apply a continuous hop
+  // across takeoff and landing rather than lifting only the apex cell.
+  const double tuck = pose == 292 ? .105 : pose == 293 ? .1 : pose == 291 ? .02 : 0.;
+  const bool flight = !jump.soft && row[1] >= 291 && row[1] <= 293;
   const double lift = (jump.soft ? .004 : jump.accent ? .027 : .013) * pulse * pulse;
   double shift = pose == 219 ? -.036 : pose == 39 ? .045 :
                  pose == 238 || pose == 241 ? .023 : 0.;
-  if (pose == 272 || pose == 288) shift = -.021;
+  // Apply registration in each drawing's local facing. Cross-steps
+  // can exchange lead feet within a single bar.
+  if (pose == 272 || pose == 288 || pose == 276) shift = -.021;
+  if (pose == 271 || pose == 269) shift = .015;
   if (pose == 270 || pose == 281) shift = .036;
   if (pose == 283 || pose == 291) shift = .021;
+  if (reverse != mirror) shift = -shift;
   if (id == 5 || id == 17)
     shift += .025 * std::sin((count + key / 3.) * 1.57079633);
-  return {pose, reverse, mirror ? -shift : shift, lift + (aerial ? .065 * pulse : 0.)};
+  return {pose, reverse, mirror ? -shift : shift, tuck + lift + (flight ? .045 * pulse * pulse : 0.)};
 }
 
 // A foot lands on each count. Keep the contact readable, then recoil and

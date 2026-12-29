@@ -25,7 +25,13 @@ Verify the SHA-256 of each final archive against the corresponding GitHub releas
 
 A skin may add a `footwork` array of 32, 48, 64, 80, 96, 112 or 128 relative transparent PNG paths alongside `frames`. Use the same scale and foot line as the base poses. The first 16 provide running man, heel/toe, kicks and turn poses in groups of four. The next 16 provide eight groove poses, four turn views and four back-kick transitions. The extended set adds 16 Jumpstyle frames in four groups of four for crossover kicks, heel taps, scissors and turning kicks. See `footwork.h` for sequence order and mirroring. The extra frames enable Jumpstyle in place of Jump for that skin. Dab keeps its own sequence. Skins without the array retain the original routines.
 
-Launch with `--skin "Name" --dance Shuffle` to select the dancer and routine. Open Characters · Visualizers · Dances to expand the settings window. Select cards to preview changes and use × to collapse the panel.
+Launch with `--skin "Name" --dance Shuffle` to select the dancer and routine. Scroll the top bar or click a neighbouring tab to switch sections. Select cards to preview changes. Use Appearance to change colour, size and the optional accent.
+
+**Advanced settings** includes intensity and performance. Relaxed softens peaks and Energetic brings up quiet movement while keeping the same beat clock. Auto targets about 60 FPS during playback and about 30 FPS with five or more dancers or a power-saving signal (on Linux, a discharging battery). Eco and Smooth override this choice. Idle updates use 10 FPS.
+
+## Streaming
+
+Enable **OBS window** in Advanced settings. Capture **BeatBuddy OBS** as a window source. This shows the selected dancer with effects, without the overlay controls. Drag to move it. Right-click to switch between transparent and green backgrounds if your capture setup needs a chroma key. The window clears when the dancer hides. Disable the option to close it.
 
 ## Sending one character
 
@@ -35,7 +41,7 @@ The BBP1 container stores a UTF-8 name, display scale and ordered PNG frames. No
 
 For a character-free build, configure a **fresh build directory** with `-DBEATBUDDY_BUNDLE_ART=OFF`. Never reuse a bundle with previously copied resources. On first launch without any installed packs, choose a .bbpack. To run the import smoke test without changing your installed characters, use `BeatBuddy --check --pack /path/to/file.bbpack`.
 
-On macOS 26+ with a matching SDK, open **All apps** beside Listen / stop. Choose **Only** or **Exclude** and a running app. This setting follows the selected bundle ID for live audio. A separately identified helper may produce its own audio. Opened music files use the internal player independently.
+On macOS 14.2 or later, open **Advanced settings → All apps** beside Listen / stop. Choose **Only** or **Exclude** and a running app. Live capture follows the selected bundle and checks for audio processes inside its app directory. Only waits for a matching client to start. Helpers installed elsewhere may require a separate selection. Opened music files use the internal player independently.
 
 ## Hotkeys
 

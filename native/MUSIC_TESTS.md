@@ -71,7 +71,7 @@ Read report.json for events and summary.json for counts. Save a copy of the summ
 
 With `--track`, motion review also reads the song's existing timed `head` and `metal` labels in .private/music/labels.json. Duplicate grids are counted once. The `beats` list in report.json separates input beat crossings, the dance's own beat crossings and, for Dab, Headbanging and Metal, visible side changes or downstrokes. Each is scored against the same independent reference at both sample rates. Summary fields include the window start in seconds. A correct detector with missing impacts can indicate deliberate restraint or an animation issue. Inspect the passage before changing choreography. Use steady passages with clear accents and leave room at either end for slightly early and late hits.
 
-For a 219-, 227- or 243-frame Shuffle run, pass `--toes path.json` with measured support-toe X offsets from the unmirrored 512 px canvas centre, keyed by runtime pose number (207–210 and 216–218). Measure the toe touching the floor on the raised-heel foot. The tool applies the pack scale, flip and slide. It flags more than two pixels of spread between the four mid-hold contact samples per stride at 100 px standing height. Partial or unannotated strides are excluded. Travel reversal marks a step against the intended horizontal direction within an eight-beat phrase. These checks supplement the within-pose contact estimate.
+For a 219-, 227- or 243-frame Shuffle run, pass `--toes path.json` with measured support-toe X offsets from the unmirrored 512 px canvas centre, keyed by runtime pose number (207–210 and 216–218). Measure the toe touching the floor on the raised-heel foot. The tool applies the pack scale, flip and slide. It flags more than two pixels of spread between the mid-hold contact samples per stride at 100 px standing height. Partial or unannotated strides are excluded. Travel reversal marks a step against the intended horizontal direction within an eight-beat phrase. These checks supplement the within-pose contact estimate.
 
 ## Measure overlay paints
 
@@ -166,3 +166,25 @@ profile at -90. Check unknown samples before interpreting dominant_share
 or longest_ms. Unlabelled poses break a run. Mirrored back views count as
 the same direction. A tucked airborne pose may flag a height change.
 Check the actual landing in the silent preview before changing scale.
+
+### Facing and anatomy review
+
+Run the following on a local pack and footwork traces after installing OpenCV, NumPy and Pillow.
+
+```sh
+python3 tools/pose_audit.py "$PACK" "$FACING" .build/track-motion/live-*.txt --out .build/audit
+```
+
+Supply trusted angles for several views of the same character in the JSON format used by --facing. The tool compares upper colour and silhouette patches, checks existing labels by excluding each target from its neighbours and estimates missing headings using mirrored anchors. The margin measures separation between two candidates. It is not a probability. Review audit.json, especially turns where the head leads the torso. proposed.json preserves all existing labels and only adds confident suggestions. Manually check additions before reusing the file. Width flags compare the head, torso and calf with the median of at least four same-angle anchors. Tucks and obscured limbs require visual judgement.
+
+The revised glide has six mid-hold contact samples per stride. The replay checker also recognises the previous four-view traces. Compare motion during holds separately from support drift between views.
+
+### Silent endurance replay
+
+Keep private inputs in Media/test-tracks, Media/test-recordings and Media/dance-references. With a Jumpstyle 2 pack and at least one hour of local music, run
+
+```sh
+python3 tools/endurance.py "$PACK" Media/test-tracks/*.mp3
+```
+
+Supply one local mix instead of the glob to check a particular set. Use --seconds for shorter runs. This needs ffmpeg and NumPy. It streams decoded mono audio to temporary disk storage (about 660 MiB per hour) and replays the same uninterrupted timeline separately for Shuffle and Jumpstyle 2. The JSON at .build/endurance.json reports track boundaries, frame coverage and pose changes. The checks cover timeline continuity and valid sprite indices. Use labelled beats for sync accuracy and real-time display tests for performance.

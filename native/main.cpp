@@ -1,9 +1,33 @@
 #include "archive.h"
+#include "accents.h"
+#ifdef Q_OS_WIN
+#include <qt_windows.h>
+#endif
+#ifdef Q_OS_MACOS
+bool tapClientsChanged();
+bool powerSaving();
+#else
+static bool powerSaving() {
+#ifdef Q_OS_WIN
+  SYSTEM_POWER_STATUS status{};
+  return GetSystemPowerStatus(&status) && status.SystemStatusFlag == 1;
+#elif defined(Q_OS_LINUX)
+  const QDir sources("/sys/class/power_supply");
+  for (const auto &entry : sources.entryList({"BAT*"},QDir::Dirs)) {
+    QFile status(sources.filePath(entry+"/status"));
+    if (status.open(QIODevice::ReadOnly) && status.readAll().trimmed()=="Discharging")
+      return true;
+  }
+#endif
+  return false;
+}
+#endif
 #include "routine.h"
 #include "plan.h"
 #include "paint_audit.h"
 #include "hotkeys.h"
 #include "update.h"
+#include "compass.h"
 #include <iostream>
 #include <optional>
 
@@ -228,9 +252,24 @@ struct Overlay : QWidget {
   void dropEvent(QDropEvent *e) override {
     play(e->mimeData()->urls().first().toLocalFile());
   }
+  Accents accents;
+  std::unique_ptr<CaptureWindow> capture;
   void tick() {
     bool visible = !setting("hidden") && (rhythm.active || setting("idle") ||
                                           flash > seconds() || drag);
+    if (selected && setting("obs") && !audit) {
+      if (!capture) {
+        capture = std::make_unique<CaptureWindow>();
+        capture->setAttribute(Qt::WA_ShowWithoutActivating);
+      }
+      // Preserve the capture source when silence hides the overlay.
+      if (!visible && !capture->frame.isNull()) {
+        capture->frame = {};
+        capture->update();
+      }
+      if (!capture->isVisible()) capture->show();
+    } else if (capture) capture.reset();
+    if (!rhythm.active) accents.reset();
     if (visible != isVisible())
       setVisible(visible);
     if (locked && selected)
@@ -250,8 +289,8 @@ struct Overlay : QWidget {
     qint64 started = 0;
     double paintedBeat = rhythm.songBeat;
     QPaintDevice *device = this;
-    if (audit) {
-      started = audit->clock.nsecsElapsed();
+    if (audit || capture) {
+      if (audit) started = audit->clock.nsecsElapsed();
       raster = QImage(size() * devicePixelRatioF(), QImage::Format_ARGB32_Premultiplied);
       raster.setDevicePixelRatio(devicePixelRatioF());
       raster.fill(Qt::transparent);
@@ -306,11 +345,21 @@ struct Overlay : QWidget {
       // A single bilinear sample can lose fine outlines on small overlays.
       int pixels = qRound(int(h) * devicePixelRatioF() * cast[skin].scale);
       pix = dancerPixmap(pix, pixels);
-      p.drawPixmap(QRect(-size.width() / 2,
-                         -size.height() - (k == 4 ? height() / 8 : 0),
-                         size.width(), size.height()),
-                   pix);
+      QRect target(-size.width()/2, -size.height()-(k==4 ? height()/8 : 0),
+                   size.width(),size.height());
+      if (rhythm.active)
+        accents.draw(p, setting("accent"), rhythm, tint(), pix, target,
+                     .29 + .06 * setting("radius", 1));
+      p.drawPixmap(target,pix);
       p.restore();
+    }
+    if (capture) {
+      p.end();
+      capture->frame = raster;
+      capture->update();
+      p.begin(this);
+      p.drawImage(QPoint(),raster);
+      p.setRenderHint(QPainter::Antialiasing);
     }
     if (nap && now >= nap && setting("idle")) {
       p.setOpacity(qBound(0., sin((now - nap) * 1.047) * 2, 1.));
@@ -420,8 +469,14 @@ struct Studio : QWidget {
     listeningStart.start();
     frame.start(16);
   }
-  QPushButton *openGallery = nullptr;
-  QWidget gallery, packFooter;
+  QScrollArea *cardScroll = nullptr;
+  // Member widgets must outlive their children during QObject teardown.
+  QWidget gallery, packFooter, appearance;
+  QLabel preview;
+  Accents previewEffects;
+  QStackedWidget *views = nullptr;
+  QPushButton *advanced = nullptr;
+  QPropertyAnimation *fade = nullptr;
   Hotkeys hotkeys;
   bool pausedLive = false;
   QPushButton *pauseButton = nullptr, *hideButton = nullptr;
@@ -440,9 +495,9 @@ struct Studio : QWidget {
     showState(pauseButton, pauseAction, paused, uiText(paused ? "Resume" : "Pause"));
     showState(hideButton, hideAction, hidden, uiText(hidden ? "Show" : "Hide"));
   }
-  QTabBar tabs;
+  Compass tabs;
   QGridLayout grid;
-  enum Page { Characters, Visualizer, Dances };
+  enum Page { Characters, Visualizer, Dances, Appearance };
   Page pageIndex = Characters;
   QList<QToolButton *> cards;
   Overlay *current() {
@@ -619,16 +674,32 @@ struct Studio : QWidget {
     for (auto *card : cards)
       card->setChecked(card->property("idx").toInt() == selected);
   }
-  void collapse() {
-    gallery.hide();
-    openGallery->setChecked(false);
-    layout()->activate();
-    adjustSize();
+  void toggleAdvanced() {
+    bool deep = views->currentIndex() == 0;
+    views->setCurrentIndex(deep ? 1 : 0);
+    advanced->setText(uiText(deep ? "Back to gallery" : "Advanced settings"));
+    if (!deep)
+      browse(pageIndex);
+    animateView();
+  }
+  void animateView() {
+    if (isVisible()) {
+      fade->stop();
+      fade->start();
+    }
   }
   void browse(Page page) {
     QSignalBlocker block(tabs);
     tabs.setCurrentIndex(page);
+    const bool changing = pageIndex != page;
     pageIndex = page;
+    cardScroll->setVisible(page != Appearance);
+    appearance.setVisible(page == Appearance);
+    previewEffects.reset();
+    if (changing) {
+      cardScroll->verticalScrollBar()->setValue(0);
+      animateView();
+    }
     packFooter.setVisible(page == Characters);
     const auto dances = danceNames();
     cards.clear();
@@ -637,7 +708,8 @@ struct Studio : QWidget {
       delete i;
     }
 
-    for (int i = 0; i < (page == Dances       ? dances.size()
+    for (int i = 0; i < (page == Appearance ? 0
+                         : page == Dances       ? dances.size()
                          : page == Visualizer ? effects.size()
                                               : cast.size());
          ++i) {
@@ -648,10 +720,10 @@ struct Studio : QWidget {
                                         : cast[i].name);
       btn->setToolButtonStyle(Qt::ToolButtonTextUnderIcon);
       btn->setCheckable(true);
-      btn->setFixedSize(128, 122);
+      btn->setFixedSize(132, page == Characters ? 122 : 108);
       btn->setCursor(Qt::PointingHandCursor);
       btn->setProperty("idx", i);
-      btn->setIconSize(QSize(90, 86));
+      btn->setIconSize(QSize(90, 78));
       if (page == Characters) {
         const auto &skin = cast[i];
         // Reserve the same badge row on every card, including complete packs.
@@ -679,46 +751,53 @@ struct Studio : QWidget {
       });
     }
     highlight();
-    openGallery->setChecked(true);
-    gallery.show();
-    layout()->activate();
-    adjustSize();
-    auto area = screen()->availableGeometry();
-    if (frameGeometry().right() > area.right())
-      move(qMax(area.left(), area.right() - frameGeometry().width()), y());
   }
   Studio() {
-    auto *shell = new QHBoxLayout(this);
-    shell->setContentsMargins(0, 0, 0, 0);
-    shell->setSpacing(0);
+    auto *shell = new QVBoxLayout(this);
+    shell->setContentsMargins(10, 8, 10, 8);
+    shell->setSpacing(5);
+    views = new QStackedWidget;
+    views->setFixedSize(456, qMin(524, screen()->availableGeometry().height() - 130));
+    shell->addWidget(views);
+    views->addWidget(&gallery);
     auto *settings = new QWidget;
     auto *left = new QScrollArea;
     left->setFrameShape(QFrame::NoFrame);
     left->setWidgetResizable(true);
     left->setWidget(settings);
-    shell->addWidget(left);
-    shell->addWidget(&gallery);
-    gallery.setFixedWidth(448);
+    views->addWidget(left);
+    auto *opacity = new QGraphicsOpacityEffect(views);
+    opacity->setOpacity(1.);
+    views->setGraphicsEffect(opacity);
+    fade = new QPropertyAnimation(opacity, "opacity", this);
+    fade->setDuration(155);
+    fade->setEasingCurve(QEasingCurve::OutCubic);
+    fade->setStartValue(.64);
+    fade->setEndValue(1.);
+    advanced = new QPushButton;
+    advanced->setCursor(Qt::PointingHandCursor);
+    auto muted = advanced->palette();
+    auto ink = muted.color(QPalette::WindowText);
+    ink.setAlpha(178);
+    muted.setColor(QPalette::Text, ink);
+    advanced->setPalette(muted);
+    advanced->setStyleSheet("QPushButton { background:transparent; border:none; color:palette(text); font-size:12px; padding:6px; }"
+                            "QPushButton:hover,QPushButton:focus {background:rgba(128,128,128,0.12);border-radius:8px;}");
+    shell->addWidget(advanced);
+    connect(advanced, &QPushButton::clicked, this, &Studio::toggleAdvanced);
     auto *panel = new QVBoxLayout(&gallery);
-    auto *header = new QHBoxLayout;
-    tabs.addTab("Characters");
-    tabs.addTab("Visualizer");
-    tabs.addTab("Dances");
-    tabs.setExpanding(true);
-    tabs.setDrawBase(false);
-    header->addWidget(&tabs, 1);
-    auto *closePanel = new QToolButton;
-    closePanel->setText("×");
-    header->addWidget(closePanel);
-    panel->addLayout(header);
+    panel->setContentsMargins(8,2,8,4);
+    panel->setSpacing(8);
+    panel->addWidget(&tabs);
     auto *scroll = new QScrollArea;
+    cardScroll = scroll;
     scroll->setFrameShape(QFrame::NoFrame);
     scroll->setWidgetResizable(true);
     auto *page = new QWidget;
     page->setLayout(&grid);
     grid.setContentsMargins(2, 6, 2, 6);
     grid.setSpacing(6);
-    grid.setAlignment(Qt::AlignTop);
+    grid.setAlignment(Qt::AlignTop | Qt::AlignHCenter);
     page->setStyleSheet(
         "QToolButton {background:rgba(128,128,128,0.09); border:1px solid "
         "rgba(128,128,128,0.24); border-radius:10px;}"
@@ -728,12 +807,9 @@ struct Studio : QWidget {
     scroll->setWidget(page);
     panel->addWidget(scroll, 1);
     panel->addWidget(&packFooter);
-    gallery.hide();
-    connect(closePanel, &QToolButton::clicked, this, &Studio::collapse);
-    connect(&tabs, &QTabBar::currentChanged, this, [this, scroll](int index) {
-      browse(Page(index));
-      scroll->verticalScrollBar()->setValue(0);
-    });
+    panel->addWidget(&appearance, 1);
+    appearance.hide();
+    tabs.changed = [this](int index) { browse(Page(index)); };
     add();
     player.setAudioOutput(&output);
     player.setAudioBufferOutput(&buffers);
@@ -754,7 +830,7 @@ struct Studio : QWidget {
               }
             });
     auto *layout = new QVBoxLayout(settings);
-    layout->setContentsMargins(16, 14, 16, 14);
+    layout->setContentsMargins(16, 10, 16, 10);
     layout->setSpacing(6);
     settings->setStyleSheet(R"(
       QPushButton, QComboBox {
@@ -767,23 +843,9 @@ struct Studio : QWidget {
       QPushButton:hover, QComboBox:hover { background-color: rgba(69,157,213,0.16); }
       QPushButton:pressed, QPushButton:checked { background-color: rgba(69,157,213,0.25); }
       QPushButton:focus, QComboBox:focus { border-color: #459dd5; }
-      QPushButton#galleryToggle {
-        color: #60b8ef; font-weight: bold; min-height: 31px;
-        border-color: rgba(69,157,213,0.55);
-      }
-      QPushButton#galleryToggle:checked { background-color: rgba(69,157,213,0.2); }
       QComboBox { padding-left: 10px; }
     )");
-    openGallery = new QPushButton("Characters · Visualizers · Dances");
-    openGallery->setObjectName("galleryToggle");
-    openGallery->setCheckable(true);
-    layout->addWidget(openGallery);
-    connect(openGallery, &QPushButton::clicked, this, [this](bool on) {
-      if (on)
-        browse(pageIndex);
-      else
-        collapse();
-    });
+    appearance.setStyleSheet(settings->styleSheet());
     auto section = [&](QString title) {
       auto *l = new QLabel(title);
       l->setStyleSheet("font-size:11px; font-weight:600; letter-spacing:1px; "
@@ -806,7 +868,7 @@ struct Studio : QWidget {
     auto field = [&](QString name) {
       auto *r = row();
       auto *label = new QLabel(name);
-      label->setFixedWidth(100);
+      label->setFixedWidth(130);
       r->addWidget(label);
       return r;
     };
@@ -921,10 +983,22 @@ struct Studio : QWidget {
         d->configure();
     });
     section("DISPLAY");
+    choice("performance", "Performance", {"Auto", "Eco 30 FPS", "Smooth 60 FPS"});
+    choice("intensity", "Dance intensity", {"Adaptive", "Relaxed", "Energetic"});
+    check(row(), "obs", "OBS window", 0);
     choice("idle", "On silence", {"Hide", "Rest", "Wait"});
     QStringList sizes = {"Small", "Medium", "Large"};
     choice("size", "Display size", sizes);
-    section("VISUALIZER");
+    auto *advancedLayout = layout;
+    layout = new QVBoxLayout(&appearance);
+    layout->setContentsMargins(16,0,16,14);
+    layout->setSpacing(10);
+    preview.setAlignment(Qt::AlignCenter);
+    preview.setStyleSheet("background:#191827; border-radius:16px");
+    preview.setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
+    layout->addWidget(&preview, 1);
+    choice("accent", "Accent", {"Off", "Musical notes", "Foot ripples", "Afterimage",
+                               "Bass shockwave", "Lightning", "Confetti", "Neon outline", "Disco floor"});
     choice("radius", "Effect size", sizes, 1);
     auto mode = choice("cycle", "Color mode", {"Fixed", "Color Cycle"}, 1);
     auto *controls = new QStackedWidget;
@@ -943,7 +1017,7 @@ struct Studio : QWidget {
     cycleRow->setContentsMargins(0, 0, 0, 0);
     controls->addWidget(cycling);
     auto *controlLabel = new QLabel;
-    controlLabel->setFixedWidth(100);
+    controlLabel->setFixedWidth(130);
     r = row();
     r->addWidget(controlLabel);
     r->addWidget(controls, 1);
@@ -971,6 +1045,7 @@ struct Studio : QWidget {
     };
     connect(mode, &QComboBox::currentIndexChanged, this, enable);
     enable(mode->currentIndex());
+    layout = advancedLayout;
     std::function<void()> refreshSource;
     section("AUDIO & APP");
     auto *language = choice("language", "Language", {"System", "English", "Русский"});
@@ -1046,8 +1121,7 @@ struct Studio : QWidget {
     btn(r, "Hotkeys…", [this] { hotkeys.edit(this, *prefs); });
     btn(r, "Quit", [] { qApp->quit(); });
     refresh(0);
-    left->setFixedHeight(
-        qMin(604, screen()->availableGeometry().height() - 64));
+
     shell->setSizeConstraint(QLayout::SetFixedSize);
     tray.setIcon(QIcon(cast.first().frames[0]));
     menu.addAction("Options", this, [this] { focus(current()->id); });
@@ -1070,16 +1144,16 @@ struct Studio : QWidget {
     auto bindText = [&](auto *item) {
       captions.append([item, key = item->text()] { item->setText(uiText(key)); });
     };
-    for (auto *area : {settings, &packFooter})
+    for (auto *area : {settings, &packFooter, &appearance})
       for (auto *button : area->findChildren<QAbstractButton *>())
         if (!button->text().isEmpty())
           bindText(button);
-    for (auto *label : settings->findChildren<QLabel *>())
-      if (label != &status && label != controlLabel)
+    for (auto *label : settings->findChildren<QLabel *>() + appearance.findChildren<QLabel *>())
+      if (label != &status && label != controlLabel && label != &preview)
         bindText(label);
     for (auto *action : menu.actions())
       bindText(action);
-    for (auto *combo : settings->findChildren<QComboBox *>()) {
+    for (auto *combo : settings->findChildren<QComboBox *>() + appearance.findChildren<QComboBox *>()) {
       if (combo == &target)
         continue;
       for (int i = 0; i < combo->count(); ++i)
@@ -1095,7 +1169,8 @@ struct Studio : QWidget {
       tabs.setTabText(0, uiText("Characters"));
       tabs.setTabText(1, uiText("Visualizer"));
       tabs.setTabText(2, uiText("Dances"));
-      closePanel->setToolTip(uiText("Close gallery"));
+      tabs.setTabText(3, uiText("Appearance"));
+      advanced->setText(uiText(views->currentIndex() == 0 ? "Advanced settings" : "Back to gallery"));
       target.setToolTip(uiText("Only the selected dancer accepts clicks and dragging."));
       individual.setToolTip(uiText("Uncheck to apply the next dance or visualizer choice to everyone."));
       enable(mode->currentIndex());
@@ -1109,10 +1184,7 @@ struct Studio : QWidget {
       else if (!live && !player.isPlaying())
         status.setText(uiText("Ready"));
       refresh(target.currentIndex());
-      if (gallery.isVisible() && pageIndex != Dances)
-        browse(pageIndex);
-      layout->activate();
-      left->setFixedWidth(qMax(russianUi ? 396 : 356, layout->minimumSize().width() + 18));
+      browse(pageIndex);
     };
     connect(language, &QComboBox::currentIndexChanged, this, translate);
     translate(language->currentIndex());
@@ -1127,6 +1199,12 @@ struct Studio : QWidget {
     connect(&frame, &QTimer::timeout, this, [this] {
       if (audit)
         audit->advance(meter);
+#ifdef Q_OS_MACOS
+      if (live && tapClientsChanged()) {
+        listen();
+        listen();
+      }
+#endif
       rhythm = meter.read();
       if (live)
         status.setText(rhythm.active ? uiText("System audio · Signal detected")
@@ -1139,7 +1217,25 @@ struct Studio : QWidget {
       // Wait for startup audio before dropping to the idle timer.
       const bool starting = (live || audit) && listeningStart.isValid() &&
                             listeningStart.elapsed() < 250;
-      int interval = rhythm.active || starting ? (dancers.size() > 4 ? 33 : 16) : 100;
+      const int budget = setting("performance");
+      static double nextPowerCheck = 0;
+      static bool saving = false;
+      if (!budget && !audit && seconds() >= nextPowerCheck) {
+        nextPowerCheck = seconds() + 15;
+        saving = powerSaving();
+      }
+      const bool eco = budget == 1 || (!budget && (dancers.size() > 4 || saving));
+      int interval = rhythm.active || starting ? (eco ? 33 : 16) : 100;
+      // Change the choreography envelope only. Preserve measured tempo and phase.
+      if (rhythm.active) {
+        const int intensity = setting("intensity");
+        if (intensity == 1) {
+          rhythm.drop = rhythm.metalDrive = rhythm.kickEntrance = false;
+          if (rhythm.motion == Motion::Dance) rhythm.motion = Motion::Sway;
+        } else if (intensity == 2 && rhythm.motion == Motion::Sway) {
+          rhythm.motion = Motion::Dance;
+        }
+      }
       if (frame.interval() != interval)
         frame.setInterval(interval);
       const double now = seconds();
@@ -1175,6 +1271,32 @@ struct Studio : QWidget {
       }
       int sample = int(seconds() * 3) % 6;
       static int poses[] = {0, 1, 8, 9, 11, 3};
+      if (appearance.isVisible() && preview.height() > 0) {
+        const int side = qMin(preview.height(), preview.width());
+        QPixmap img(qRound(side * devicePixelRatioF()), qRound(side * devicePixelRatioF()));
+        img.setDevicePixelRatio(devicePixelRatioF());
+        img.fill(QColor("#191827"));
+        QPainter brush(&img);
+        Beat demo = rhythm;
+        demo.songBeat = demo.beat = seconds() * 2;
+        for (int j = 0; j < 21; ++j)
+          demo.bars[j] = .5 + .45 * sin(j + demo.beat * 3);
+        demo.drop = int(demo.beat) % 4 == 0;
+        demo.motion = Motion::Dance;
+        brush.setRenderHint(QPainter::Antialiasing);
+        effect(brush, QRect(0,0,side,side), current()->visualizer(), tint(),
+               .29 + .06 * setting("radius", 1), demo);
+        brush.setRenderHint(QPainter::SmoothPixmapTransform);
+        const int sz = side * 2 / 3;
+        const auto &pix = cast[current()->skin].frames[poses[sample]];
+        brush.translate(side / 2. + sz * .085 * sin(demo.beat * 3.14159), (side + sz) / 2.);
+        const QRect bounds(-sz / 2, -sz, sz, sz);
+        previewEffects.draw(brush, setting("accent"), demo, tint(), pix, bounds,
+                            .29 + .06 * setting("radius", 1));
+        brush.drawPixmap(bounds, pix);
+        brush.end();
+        preview.setPixmap(img);
+      }
       if (gallery.isVisible())
         for (auto *c : cards) {
           int i = c->property("idx").toInt();
@@ -1974,7 +2096,7 @@ int main(int argc, char **argv) {
       return 47;
     if (ui.cards.size() != 12 || ui.dancers.size() != 1)
       return 4;
-    if (ui.width() <= compact)
+    if (ui.width() != compact)
       return 13;
     ui.cards.first()->click();
     if (setting("fx") != 0)
@@ -1989,9 +2111,42 @@ int main(int argc, char **argv) {
     if (ui.cards.size() != cast.size())
       return 5;
     ui.cards.first()->click();
-    ui.collapse();
+    ui.tabs.setCurrentIndex(Studio::Appearance);
+    if (!ui.cards.isEmpty() || ui.appearance.isHidden() || !ui.cardScroll->isHidden() ||
+        !ui.findChild<QComboBox *>("accent"))
+      return 101;
+    ui.advanced->click();
+    if (!ui.gallery.isHidden() || !ui.findChild<QComboBox *>("performance") ||
+        !ui.findChild<QComboBox *>("intensity"))
+      return 102;
+    ui.advanced->click();
+    ui.tabs.setCurrentIndex(Studio::Characters);
     if (ui.width() != compact)
       return 15;
+    // Render the clean capture path independently of a running OBS instance.
+    prefs->setValue("obs", 1);
+    rhythm.active = rhythm.drop = true;
+    rhythm.motion = Motion::Dance;
+    auto *subject = ui.current();
+    subject->tick();
+    if (!subject->capture) return 103;
+    for (int i = 1; i <= 8; ++i) {
+      prefs->setValue("accent", i);
+      rhythm.songBeat = 4;
+      subject->grab();
+      rhythm.songBeat = 4.28;
+      subject->grab();
+      if (subject->capture->frame.isNull()) return 104;
+    }
+    prefs->setValue("accent", 0);
+    prefs->setValue("hidden", 1);
+    subject->tick();
+    if (!subject->capture->isVisible() || !subject->capture->frame.isNull()) return 106;
+    prefs->setValue("hidden", 0);
+    prefs->setValue("obs", 0);
+    rhythm = {};
+    subject->tick();
+    if (subject->capture) return 105;
     qInfo() << cast.size()
             << "skins, 12 effects, audio, galleries and overlays passed";
     if (args.size() == 2)

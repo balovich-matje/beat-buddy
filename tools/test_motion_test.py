@@ -68,6 +68,20 @@ class MotionTests(unittest.TestCase):
             self.trace[:, 3] = [(2*mirror-1)*toes[str(int(i))]*.9/512 for i in self.trace[:, 1]]
             self.assertEqual(slips(), [])
 
+    def test_six_view_glide_contact(self):
+        self.trace[:,5] = np.arange(101) / 50
+        order = [207,208,209,218,216,210]
+        self.trace[:,1] = np.take(order,np.minimum(5,(self.trace[:,5]*3).astype(int)))
+        atlas = np.repeat(self.atlas,219,axis=0)
+        toes = {str(i): 45-j*18 for j,i in enumerate(order)}
+        self.trace[:,3] = [-toes[str(int(i))]*.9/512 for i in self.trace[:,1]]
+        def slips():
+            report,_ = analyze(self.trace,atlas,{},60,toes)
+            return [e for e in report['events'] if e['kind']=='support drift']
+        self.assertFalse(slips())
+        self.trace[self.trace[:,1]==218,3] += .025
+        self.assertEqual(len(slips()),1)
+
     def test_idle_boundary_excluded(self):
         self.trace[50:, 7] = 0
         self.trace[50:, 2] = 1

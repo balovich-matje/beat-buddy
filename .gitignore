@@ -20,3 +20,8 @@ __pycache__/
 /dance-references/
 /test-recordings/
 *.bbpack
+
+/Media/
+/test-tracks
+/test-recordings
+/dance-references

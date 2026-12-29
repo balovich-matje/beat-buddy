@@ -100,8 +100,16 @@ class Pulse {
     // Keep an established fast pulse through weaker sections as long
     // as the fast peak stays close and explains the slower subdivision.
     const bool coast = locked && tempo > 180 && std::abs(tempo - fast) < 4 &&
-                       triplet && strength > .32 && strength > .72 * bestScore;
-    if (direct || coast ||
+                       (triplet || std::abs(2 * best - fast) < 4) &&
+                       strength > .32 && strength > .68 * bestScore;
+    // Starting inside a fast dance passage can leave only a few attacks.
+    // Resolve the 3:2 alias when the faster grid wins by a clear margin
+    // and also explains the next two subdivisions.
+    const bool entering = !locked && triplet && strength > .55 &&
+                          strength > 1.1 * bestScore &&
+                          evidence((fast + 1) / 2) > .32 * strength &&
+                          corr[int(std::round(60. * hz / fast))] > .25;
+    if (direct || coast || entering ||
         (triplet && (!locked || std::abs(2 * tempo - fast) > 4) &&
          bestScore > 1.02 * strength && strength > .55 &&
          strength > .73 * bestScore &&
@@ -118,13 +126,20 @@ class Pulse {
     // a near tie must hold up for several bars (e.g. triplet rhythms).
     if (!locked || std::abs(best - tempo) > 5) {
       const double lead = bestScore - support[int(std::round(tempo)) - minBpm];
-      if (locked && lead < .12 && (bestScore < 1.05 || lead < .025)) {
+      // A 3:2 alias shares every third kick. Prefer the established
+      // faster grid on a near tie, but allow a sustained faster pulse
+      // to displace a slower initial estimate.
+      const bool faster = std::abs(best - 1.5 * tempo) < 3 &&
+                          bestScore > .8 && lead > .025;
+      const bool slower = std::abs(1.5 * best - tempo) < 3 && lead < .17;
+      if (locked && (slower || (!faster && lead < .12 &&
+                                (bestScore < 1.05 || lead < .025)))) {
         votes = 0;
         return;
       }
       votes = std::abs(best - candidate) <= 3 ? votes + 1 : 1;
       candidate = best;
-      const int required = !locked ? 4 : (lead > .12 ? 6 : 48);
+      const int required = !locked ? 4 : (lead > .12 ? 6 : faster ? 16 : 48);
       if (votes < required)
         return;
       tempo = best;

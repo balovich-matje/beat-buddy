@@ -69,14 +69,18 @@ def analyze(trace, atlas, facing, fps, toes=None):
             if not active[a:b].all() or ids[b-1] != 210 or ids[a] not in (207, 217):
                 continue
             positions = []
-            for slot in range(4):
-                phase = beat[a:b] - 2 * stride[a] - (slot + .5) / 2
+            # Older traces use four drawings, revised glides use six.
+            slots = 1 + int(np.count_nonzero(np.diff(ids[a:b])))
+            if slots not in (4,6):
+                continue
+            for slot in range(slots):
+                phase = beat[a:b] - 2 * stride[a] - (slot + .5) * 2 / slots
                 j = a + int(np.argmin(abs(phase)))
                 toe = toes.get(str(ids[j]))
                 if toe is None or abs(phase[j-a]) > .12:
                     break
                 positions.append((sample[j, 3] * 200 + sign[j] * toe * 180 / 512) * scale)
-            if len(positions) == 4 and np.ptp(positions) > 2:
+            if len(positions) == slots and np.ptp(positions) > 2:
                 record('support drift', a, b-1, np.ptp(positions))
         backward = np.diff(sample[:, 3]) * np.where(
             (beat[:-1] // 8) % 2 == 0, -1, 1)

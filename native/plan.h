@@ -57,7 +57,7 @@ struct Plan {
     if (energy.size() < 300)
       return;
     double best = 0;
-    for (int bpm = 90; bpm <= 220; bpm++) {
+    auto scan = [&](int bpm) {
       double p = 6000. / bpm, hist[32] = {};
       for (int i = 1; i < qMin(9000, int(energy.size())); i++)
         hist[qMin(31, int(fmod(i, p) / p * 32))] +=
@@ -68,6 +68,28 @@ struct Plan {
           period = p;
           offset = k * p / 32;
         }
+    };
+    for (int bpm = 90; bpm <= 220; bpm++)
+      scan(bpm);
+    // A drummer can drift enough that no single 90-second phase bin
+    // dominates. In that case trust a consistent local pulse over a weak
+    // histogram peak. Keep a single continuous clock for file playback.
+    double rises = 0;
+    for (int i = 1; i < qMin(9000, int(energy.size())); ++i)
+      rises += qMax(0., energy[i] - energy[i - 1]);
+    if (best > 0 && best * 32 < 2 * rises && spectrum.size() > 1000) {
+      QVector<double> tempos;
+      for (int i = 200; i < spectrum.size(); i += 10)
+        tempos << spectrum[i].bpm;
+      std::sort(tempos.begin(), tempos.end());
+      int bpm = qRound(tempos[tempos.size() / 2]);
+      auto agreement = std::count_if(tempos.begin(), tempos.end(),
+                                     [bpm](double v) { return std::abs(v - bpm) <= 3; });
+      if (bpm >= 90 && bpm <= 220 && agreement * 2 > tempos.size() &&
+          std::abs(bpm - 6000 / period) > 2) {
+        best = 0;
+        scan(bpm);
+      }
     }
     auto sorted = energy;
     std::sort(sorted.begin(), sorted.end());
