@@ -95,6 +95,25 @@ int main() {
       return 9;
   }
 
+  // A busier four-against-three layer does not move the kick. Test
+  // both a cold start and a layer entering after six seconds.
+  for (int bpm : {123, 132, 133}) {
+    for (int intro : {0, 300}) {
+      Pulse layered;
+      for (int i = 0; i < intro + 900; ++i) {
+        auto transient = [i](double rate) {
+          double t = std::remainder(i * rate / 3000, 1.) * 3000 / rate;
+          return std::exp(-t * t);
+        };
+        double kick = transient(bpm);
+        double hat = i < intro ? 0 : transient(bpm * 4. / 3);
+        layered.advance(.1 * (kick + 1.2 * hat), .1 * (kick + .1 * hat));
+      }
+      if (std::abs(layered.bpm() - bpm) > 2)
+        return 11;
+    }
+  }
+
   // Enter a fast passage mid-pattern. Layer a competing 3:2 rhythm
   // and an accent every other beat over the stronger kick grid.
   for (int offset = 0; offset < 6; ++offset) {

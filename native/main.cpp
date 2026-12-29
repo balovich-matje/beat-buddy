@@ -354,7 +354,7 @@ struct Overlay : QWidget {
       QRect target(-size.width()/2, -size.height()-(k==4 ? height()/8 : 0),
                    size.width(),size.height());
       if (rhythm.active && !listening)
-        accents.draw(p, setting("accent"), rhythm, tint(), pix, target,
+        accents.draw(p, setting("accentMask"), rhythm, tint(), pix, target,
                      .29 + .06 * setting("radius", 1));
       p.drawPixmap(target,pix);
       p.restore();
@@ -991,8 +991,42 @@ struct Studio : QWidget {
     preview.setStyleSheet("background:#191827; border-radius:16px");
     preview.setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Ignored);
     layout->addWidget(&preview, 1);
-    choice("accent", "Accent", {"Off", "Musical notes", "Foot ripples", "Afterimage",
-                               "Bass shockwave", "Lightning", "Confetti", "Neon outline", "Disco floor"});
+    // Preserve older single selections, leaving the retired slot empty.
+    if (!prefs->contains("accentMask")) {
+      const int old = setting("accent");
+      prefs->setValue("accentMask", old >= 1 && old <= 8 && old != 6 ? 1 << old : 0);
+    }
+    auto *layers = btn(field("Accents"), "", []{});
+    layers->setObjectName("accent");
+    layers->setStyleSheet("QPushButton {text-align:left;padding-left:10px;}"
+                          "QPushButton::menu-indicator {width:12px;height:12px;right:6px;}");
+    auto *layerMenu = new QMenu(layers);
+    layers->setMenu(layerMenu);
+    const QStringList names{"Off", "Musical notes", "Foot ripples", "Afterimage",
+                            "Bass shockwave", "Lightning", "", "Neon outline", "Disco floor"};
+    auto refreshLayers = [layers, layerMenu, names] {
+      const int mask = setting("accentMask");
+      QStringList chosen;
+      for (auto *action : layerMenu->actions()) {
+        const int i = action->data().toInt();
+        action->setText(uiText(names[i]));
+        action->setChecked(i ? (mask & (1 << i)) != 0 : !mask);
+        if (i && action->isChecked()) chosen << action->text();
+      }
+      layers->setText(chosen.isEmpty() ? uiText("Off") : chosen.size()==1 ?
+                      chosen.first() : uiText("%1 active").arg(chosen.size()));
+      layers->setToolTip(chosen.join(", "));
+    };
+    for (int i=0; i<names.size(); ++i) {
+      if (names[i].isEmpty()) continue;
+      auto *action = layerMenu->addAction(names[i]);
+      action->setData(i);
+      action->setCheckable(true);
+      connect(action, &QAction::triggered, this, [i, refreshLayers] {
+        prefs->setValue("accentMask", i ? setting("accentMask") ^ (1 << i) : 0);
+        refreshLayers();
+      });
+    }
     choice("radius", "Effect size", sizes, 1);
     auto mode = choice("cycle", "Color mode", {"Fixed", "Color Cycle"}, 1);
     auto *controls = new QStackedWidget;
@@ -1164,6 +1198,7 @@ struct Studio : QWidget {
       for (auto &caption : captions)
         caption();
       setWindowTitle(uiText("BeatBuddy · Settings"));
+      refreshLayers();
       tabs.setTabText(0, uiText("Characters"));
       tabs.setTabText(1, uiText("Visualizer"));
       tabs.setTabText(2, uiText("Dances"));
@@ -1289,7 +1324,7 @@ struct Studio : QWidget {
         const auto &pix = cast[current()->skin].frames[poses[sample]];
         brush.translate(side / 2. + sz * .085 * sin(demo.beat * 3.14159), (side + sz) / 2.);
         const QRect bounds(-sz / 2, -sz, sz, sz);
-        previewEffects.draw(brush, setting("accent"), demo, tint(), pix, bounds,
+        previewEffects.draw(brush, setting("accentMask"), demo, tint(), pix, bounds,
                             .29 + .06 * setting("radius", 1));
         brush.drawPixmap(bounds, pix);
         brush.end();
@@ -2113,7 +2148,7 @@ int main(int argc, char **argv) {
     ui.cards.first()->click();
     ui.tabs.setCurrentIndex(Studio::Appearance);
     if (!ui.cards.isEmpty() || ui.appearance.isHidden() || !ui.cardScroll->isHidden() ||
-        !ui.findChild<QComboBox *>("accent"))
+        !ui.findChild<QPushButton *>("accent"))
       return 101;
     ui.advanced->click();
     if (!ui.gallery.isHidden() || !ui.findChild<QComboBox *>("performance") ||
@@ -2139,15 +2174,41 @@ int main(int argc, char **argv) {
     auto *subject = ui.current();
     subject->tick();
     if (!subject->capture) return 103;
-    for (int i = 1; i <= 8; ++i) {
-      prefs->setValue("accent", i);
+    // A note already in flight stays on the same path through a turn.
+    {
+      Accents test;
+      auto render = [&](double beat, int shift, int facing) {
+        QImage image(240,240,QImage::Format_ARGB32_Premultiplied);
+        image.fill(Qt::transparent);
+        QPainter painter(&image);
+        painter.translate(120+shift,220);
+        painter.scale(facing,1);
+        Beat sample;
+        sample.songBeat=beat;
+        sample.motion=Motion::Dance;
+        test.draw(painter,2,sample,Qt::white,{},QRect(-100,-200,200,200),.35);
+        painter.end();
+        return image;
+      };
+      auto blank=render(4,0,1);
+      auto flight=render(4.25,0,1);
+      if (flight==blank || render(4.25,35,-1)!=flight || render(4.6,35,-1)==flight)
+        return 113;
+    }
+    auto actions = ui.findChild<QPushButton *>("accent")->menu()->actions();
+    if (actions.size()!=8) return 110;
+    actions.first()->trigger();
+    for (int i = 1; i < actions.size(); ++i) {
+      actions[i]->trigger();
+      if (!actions[i]->isChecked() || !actions[1]->isChecked()) return 111;
       rhythm.songBeat = 4;
       subject->grab();
       rhythm.songBeat = 4.28;
       subject->grab();
       if (subject->capture->frame.isNull()) return 104;
     }
-    prefs->setValue("accent", 0);
+    actions.first()->trigger();
+    if (setting("accentMask")) return 112;
     if (!cast[subject->skin].notebook.empty()) {
       prefs->setValue("notebook",1);
       for (double t : {.1,.3,.6,1.1,1.5,2.7,9.}) {

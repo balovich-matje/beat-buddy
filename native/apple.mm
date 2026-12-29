@@ -8,6 +8,13 @@
 #include <libproc.h>
 #include <vector>
 #include <QElapsedTimer>
+
+// WebKit XPC services have launchd as their parent. libSystem exports the
+// responsible process lookup without a public declaration. If unavailable,
+// keep direct matching and never guess which app owns a shared helper.
+extern "C" pid_t responsibility_get_pid_responsible_for_pid(pid_t)
+    __attribute__((weak_import));
+
 static QString selectedBundle;
 static NSArray<NSNumber *> *selectedClients;
 static QElapsedTimer refreshClients;
@@ -23,8 +30,10 @@ static NSArray<NSNumber *> *audioClients(const QString &bundle) {
   if (bundle.isEmpty()) return @[];
   NSString *identifier = bundle.toNSString();
   NSMutableArray<NSString *> *roots = [NSMutableArray array];
+  NSMutableSet<NSNumber *> *owners = [NSMutableSet set];
   for (NSRunningApplication *app in
        [NSRunningApplication runningApplicationsWithBundleIdentifier:identifier]) {
+    if (app.processIdentifier > 0) [owners addObject:@(app.processIdentifier)];
     NSString *path = app.bundleURL.URLByResolvingSymlinksInPath.path;
     if (path.length) [roots addObject:[path stringByAppendingString:@"/"]];
   }
@@ -43,18 +52,24 @@ static NSArray<NSNumber *> *audioClients(const QString &bundle) {
     prop.mSelector = kAudioProcessPropertyBundleID;
     UInt32 size = sizeof(name);
     AudioObjectGetPropertyData(idValue,&prop,0,nullptr,&size,&name);
-    bool match = [(__bridge NSString *)name isEqualToString:identifier];
+    NSString *client = (__bridge NSString *)name;
+    bool match = [client isEqualToString:identifier];
+    bool webKit = [client hasPrefix:@"com.apple.WebKit."];
     if (name) CFRelease(name);
-    if (!match && roots.count) {
+    if (!match && owners.count) {
       pid_t pid = 0;
       size = sizeof(pid);
       prop.mSelector = kAudioProcessPropertyPID;
       char path[PROC_PIDPATHINFO_MAXSIZE] = {};
-      if (!AudioObjectGetPropertyData(idValue,&prop,0,nullptr,&size,&pid) &&
-          proc_pidpath(pid,path,sizeof(path)) > 0) {
-        NSString *file = [NSString stringWithUTF8String:path];
-        for (NSString *prefix in roots)
-          if ([file hasPrefix:prefix]) { match = true; break; }
+      if (!AudioObjectGetPropertyData(idValue,&prop,0,nullptr,&size,&pid) && pid > 0) {
+        if (webKit && responsibility_get_pid_responsible_for_pid) {
+          pid_t owner = responsibility_get_pid_responsible_for_pid(pid);
+          match = [owners containsObject:@(owner)];
+        } else if (proc_pidpath(pid,path,sizeof(path)) > 0) {
+          NSString *file = [NSString stringWithUTF8String:path];
+          for (NSString *prefix in roots)
+            if ([file hasPrefix:prefix]) { match = true; break; }
+        }
       }
     }
     if (match) [matches addObject:@(idValue)];
@@ -118,13 +133,11 @@ bool beginTap(std::function<void(const float *, int, int, int)> send,
     CATapDescription *desc = bundle.isEmpty() || exclude
         ? [[CATapDescription alloc] initStereoGlobalTapButExcludeProcesses:clients]
         : [[CATapDescription alloc] initStereoMixdownOfProcesses:clients];
+    // Refresh explicit process IDs via tapClientsChanged(). Restoring by
+    // bundle ID could subscribe to a different app's WebKit process.
 #if __MAC_OS_X_VERSION_MAX_ALLOWED >= 260000
-    if (@available(macOS 26.0, *)) {
-      if (!bundle.isEmpty()) {
-        desc.bundleIDs = @[ bundle.toNSString() ];
-        desc.processRestoreEnabled = YES;
-      }
-    }
+    if (@available(macOS 26.0, *))
+      desc.processRestoreEnabled = NO;
 #endif
     desc.name = @"BeatBuddy";
     [desc setPrivate:YES];

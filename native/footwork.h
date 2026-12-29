@@ -290,9 +290,25 @@ inline Step jumpTricks(const Beat &music, const JumpIntensity &jump) {
       return {227 + int((t - 1) * 8 * laps / duration) % 8, mirror, 0.,
               .017 * std::sin((t - 1) * 3.14159265 / duration)};
     if (t >= 1) {
-      constexpr int landing[] = {227, 268, 269, 272, 267};
-      const int index = int((t - 1 - duration) * (laps == 2 ? 2 : 4) / (3 - duration));
-      return {landing[index], mirror, 0., 0.};
+      // Resolve the final eighth-turn at the same cadence as the spin,
+      // then drive the free knee through to the next whole-beat contact.
+      const double elapsed = t - 1 - duration;
+      const double contact = duration / (8 * laps);
+      if (elapsed < contact)
+        return {227, mirror, 0., 0.};
+      const double side = mirror ? -1. : 1.;
+      if (count == (laps == 2 ? 3 : 2)) {
+        const double u = (elapsed - contact) / (std::ceil(duration) - duration - contact);
+        const double bounce = std::sin(u * 3.14159265);
+        // At high tempo there is only a fifth of a beat left for the knee.
+        return {!jump.fastTrack && u < .5 ? 268 : 269, mirror, .015 * side * u,
+                .018 * bounce * bounce};
+      }
+      // A single turn leaves one complete beat for a short snap and recoil.
+      const bool snap = !jump.soft && phase >= .36 && phase < .53;
+      const int pose = phase < .36 ? 271 : snap ? 270 : phase < .72 ? 269 : 272;
+      const double shift = pose == 272 ? -.021 : snap ? .036 : .015;
+      return {pose, mirror, side * shift, (jump.soft ? .004 : .02) * pulse * pulse};
     }
     return {phase < .35 ? 267 : phase < .72 ? 268 : 238, mirror, 0., .01*pulse};
   }

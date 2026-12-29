@@ -118,6 +118,35 @@ class Pulse {
       best = fast;
       bestScore = strength * 1.4;
     }
+    // Four subdivisions can recur more cleanly than three actual kicks.
+    // Compare phase concentration of the bass-weighted attacks on each
+    // grid before accepting a 4:3 tempo jump, including at cold start.
+    if (best >= 120 && best <= 180 && bestScore > .3 && !triplet) {
+      const int slow = (3 * best + 2) / 4;
+      auto coherence = [&](int bpm) {
+        double x = 0, y = 0, mass = 0;
+        const double w = 6.283185307 * bpm / (60 * hz);
+        for (int i = 0; i < count; ++i) {
+          mass += weight[i];
+          x += weight[i] * std::cos(w * i);
+          y += weight[i] * std::sin(w * i);
+        }
+        return std::hypot(x, y) / std::max(.000001, mass);
+      };
+      const double beats = coherence(slow), subdivisions = coherence(best);
+      // Thin breaks can retain subdivisions after the bass fades.
+      // Demand a distinct accent on the challenger before speeding up.
+      if (locked && std::abs(tempo - slow) <= 2 && evidence(slow) > .4 * bestScore &&
+          subdivisions < .14 && beats > .5 * subdivisions) {
+        votes = 0;
+        return;
+      }
+      if (evidence(slow) > .25 * bestScore &&
+          beats > .055 && beats > 1.6 * subdivisions) {
+        best = slow;
+        bestScore += std::min(.35, beats - subdivisions);
+      }
+    }
     if (bestScore < .22) {
       votes = 0;
       return;

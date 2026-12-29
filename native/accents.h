@@ -8,18 +8,30 @@ class Accents {
   QList<Echo> trail;
   double last = -1, hit = -100;
   bool dropping = false;
+  struct Note { QPointF origin; double scale, launch; int beat; };
+  QList<Note> notes;
+  QSize deviceSize;
   int previous = 0;
 public:
-  void reset() { trail.clear(); last = -1; hit = -100; dropping = false; }
-  void draw(QPainter &p, int mode, const Beat &b, QColor ink, const QPixmap &pix,
+  void reset() { notes.clear(); trail.clear(); last = -1; hit = -100; dropping = false; }
+  void draw(QPainter &p, int mask, const Beat &b, QColor ink, const QPixmap &pix,
             QRect target, double radius) {
     double t = b.songBeat;
-    if (mode != previous || t < last || t-last > 1.5) reset();
-    previous = mode;
-    if (!mode) return;
+    if (mask != previous || t < last || t-last > 1.5 ||
+        deviceSize != p.window().size()) reset();
+    deviceSize = p.window().size();
+    previous = mask;
+    if (!mask) return;
     if (b.drop && !dropping) hit = t;
     dropping = b.drop;
     last = t;
+    for (int mode : {8, 2, 4, 5, 3, 1, 7})
+      if (mask & (1 << mode)) layer(p, mode, b, ink, pix, target, radius);
+  }
+private:
+  void layer(QPainter &p, int mode, const Beat &b, QColor ink, const QPixmap &pix,
+             QRect target, double radius) {
+    const double t = b.songBeat;
     const double phase = t - std::floor(t);
     p.save();
     if (mode == 3) {
@@ -59,14 +71,31 @@ public:
     const double strength = b.drop ? 1. : b.motion == Motion::Rest ? .42 : .76;
     p.setPen(QPen(ink,1.4,Qt::SolidLine,Qt::RoundCap));
     if (mode == 1) {
-      for (int j=0;j<4;++j) {
-        double u = (phase+j)/4;
-        int n = int(t)-j;
-        if (n<0 || (strength<.6 && n%2)) continue;
+      // Capture the launch point once. Later steps and facing changes
+      // must not move or mirror notes already floating in the overlay.
+      while (!notes.empty() && t - notes.first().beat >= 4) notes.removeFirst();
+      if ((notes.empty() || notes.last().beat != int(t)) &&
+          (strength >= .6 || int(t)%2 == 0)) {
+        auto world = p.worldTransform();
+        notes.append({world.map(QPointF(0,-52)), std::abs(world.m11()), strength, int(t)});
+      }
+      p.resetTransform();
+      // A sharp outward kick followed by a slower drift on each beat.
+      const double push = std::pow(1-phase, 6);
+      for (const auto &note : notes) {
+        int n = note.beat;
+        const double age = t-n, u = age/4;
+        const double progress = (std::floor(age) + .68*(1-push) + .32*phase)/4;
+        const int sign = n%2 ? 1 : -1;
         p.save();
-        p.translate((n%2 ? 1 : -1)*(21+15*u*reach+3*std::sin(9*u+n)), -53-35*u);
-        p.rotate(12*std::sin(n+6*u));
-        p.setOpacity(std::sin(3.14159*u));
+        p.translate(note.origin);
+        p.scale(note.scale, note.scale);
+        p.translate(sign*(17+(16+9*note.launch)*progress*reach+3*std::sin(8*u+n)),
+                    -35*progress-4*std::sin(phase*3.14159)*strength);
+        p.rotate(sign*(22*push+14*std::sin(n+6*u)));
+        const double size = 1.08+.34*push*strength;
+        p.scale(size,size);
+        p.setOpacity(std::min(1.,age*8)*std::min(1.,(1-u)*3));
         p.setBrush(ink);
         p.drawEllipse(QPointF(-1,0),1.55,1.1);
         p.drawLine(0,0,0,-7);
@@ -93,18 +122,6 @@ public:
         for (int i=0;i<=8;++i)
           bolt << QPointF(sign*(16+reach*(i%2?12:5)+5*std::sin(i*37+int(t)*71+sign)), -61+7*i);
         p.drawPolyline(bolt);
-      }
-    } else if (mode == 6 && t-hit<3) {
-      double u=(t-hit)/3;
-      p.setOpacity(1-u*u);
-      p.setPen(Qt::NoPen);
-      for(int i=0;i<30;++i) {
-        p.save();
-        p.translate(43*reach*u*std::sin(i*47), -35-u*(85+29*std::cos(i*11))+144*u*u);
-        p.rotate(i*42+u*520);
-        p.setBrush(QColor::fromHsv((ink.hsvHue()+360+37*i)%360,170,255));
-        p.drawRect(QRectF(-1,-2,2,4));
-        p.restore();
       }
     } else if (mode==8) {
       p.setPen(Qt::NoPen);
