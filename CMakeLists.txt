@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.22)
-project(BeatBuddy VERSION 0.14.1 LANGUAGES CXX)
+project(BeatBuddy VERSION 0.14.2 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 if(MSVC)
  add_compile_options(/utf-8)

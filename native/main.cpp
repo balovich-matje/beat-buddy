@@ -920,6 +920,7 @@ struct Studio : QWidget {
     };
     auto check = [&](auto *r, QString key, QString text, int def) {
       auto *c = new QCheckBox(text);
+      c->setObjectName(key);
       c->setChecked(setting(key, def));
       r->addWidget(c, 1);
       connect(c, &QCheckBox::toggled, this, [this, key](bool b) {
@@ -1163,9 +1164,9 @@ struct Studio : QWidget {
                 }
               });
     }
+#endif
     check(r, "autoListen", "On launch", 1);
     r = row();
-#endif
     btn(r, "Open music…", [this] { open(QFileDialog::getOpenFileName(this)); });
     pauseButton = btn(r, "Pause / Resume", [this] { pauseOrResume(); });
     r = row();
@@ -1417,6 +1418,14 @@ struct Studio : QWidget {
     qDeleteAll(dancers);
   }
 };
+// Shared by normal startup and the smoke test, which must not open a real tap.
+static void startAudio(const QStringList &args, auto openFile, auto listen) {
+  if (args.size() > 1 && QFileInfo(args.last()).isFile())
+    openFile(args.last());
+  else if (args.contains("--check-live") || setting("autoListen", 1))
+    listen();
+}
+
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
   app.setWindowIcon(buddyIcon());
@@ -1515,6 +1524,24 @@ int main(int argc, char **argv) {
         ui.danceNames().indexOf(args.value(args.indexOf("--dance") + 1));
     if (index >= 0)
       prefs->setValue("dance", index);
+  }
+  if (test) {
+    auto *onLaunch = ui.findChild<QCheckBox *>("autoListen");
+    if (!onLaunch || !onLaunch->isChecked()) return 124;
+    int taps = 0, files = 0;
+    auto launch = [&](QStringList arguments) {
+      startAudio(arguments, [&](const QString &) { ++files; }, [&] { ++taps; });
+    };
+    launch({"BeatBuddy"});
+    if (taps != 1 || files) return 125;
+    onLaunch->setChecked(false);
+    launch({"BeatBuddy"});
+    if (taps != 1 || files) return 126;
+    onLaunch->setChecked(true);
+    launch({"BeatBuddy", QCoreApplication::applicationFilePath()});
+    if (taps != 1 || files != 1) return 127;
+    launch({"BeatBuddy"});
+    if (taps != 2 || files != 1) return 128;
   }
   if (test) {
     for (auto motion : {Motion::Rest, Motion::Sway, Motion::Dance}) {
@@ -2344,11 +2371,8 @@ int main(int argc, char **argv) {
     ui.hotkeys.start(&ui, *prefs, [&ui](int action) { ui.handleHotkey(action); });
     ui.tray.show();
     ui.show();
-    if (args.size() > 1 && QFile::exists(args.last()))
-      ui.open(args.last());
+    startAudio(args, [&](const QString &path) { ui.open(path); }, [&] { ui.listen(); });
 #ifdef Q_OS_MACOS
-    else if (args.contains("--check-live") || setting("autoListen", 1))
-      ui.listen();
     if (args.contains("--check-live")) {
       QTimer::singleShot(5100, &ui, [&] {
         auto d = ui.current();
