@@ -564,9 +564,7 @@ inline Step jumpWheels(const Beat &music) {
 inline Step plantedGroove(const Beat &music) {
   const double b = std::max(0., music.songBeat);
   const int beat = int(b);
-  const bool quiet = !music.drop &&
-      (music.motion == Motion::Rest || music.motion == Motion::Sway);
-  if (quiet) {
+  if (!music.drop && music.motion == Motion::Rest) {
     constexpr int sway[] = {47,184,185,186,47,188,189,190};
     return {sway[beat % 8], false, 0., 0.};
   }
@@ -581,9 +579,12 @@ inline Step plantedGroove(const Beat &music) {
     {49,48,49,50,51,49,48,47}
   };
   constexpr int accent[] = {51,52,53,197,53,54,196,51};
-  const int bar = (beat / 4) % 8;
+  // A sustained mid-energy section still gets the shoulder and chest
+  // phrases. Reserve overhead hits for full energy.
+  const bool soft = !music.drop && music.motion == Motion::Sway;
+  const int bar = (beat / 4) % (soft ? 4 : 8);
   const auto &row = music.drop && (bar == 2 || bar == 6) ? accent : phrases[bar];
-  const double lift = (music.drop ? .016 : .009) * std::sin((b-beat)*3.14159265);
+  const double lift = (music.drop ? .016 : soft ? .005 : .009) * std::sin((b-beat)*3.14159265);
   return {row[int(2*b) % 8], (beat / 32) % 2 != 0, 0., lift};
 }
 

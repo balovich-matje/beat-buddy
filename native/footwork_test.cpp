@@ -83,6 +83,13 @@ int main() {
         step.frame > 198) return 10;
   }
   if (vocabulary.size() != 32) return 11;
+  groove.motion = Motion::Sway;
+  vocabulary.clear();
+  for (int half = 0; half < 32; ++half) {
+    groove.songBeat = half * .5;
+    vocabulary.insert(plantedGroove(groove).frame);
+  }
+  if (vocabulary.size() < 20 || vocabulary.count(53)) return 12;
 
   // Distinct four-beat combinations, repeated on the opposite lead.
   Beat beat;
